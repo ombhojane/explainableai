@@ -254,6 +254,54 @@ def test_fit_multiclass_gives_real_cv_scores_and_picks_best():
     assert xai.model is models[best]
 
 
+@pytest.fixture
+def train_test(sample_data):
+    X, y = sample_data
+    return X.iloc[:200], X.iloc[200:], y.iloc[:200], y.iloc[200:]
+
+
+@pytest.fixture
+def fitted_on_train(train_test):
+    X_train, _, y_train, _ = train_test
+    xai = XAIWrapper()
+    xai.fit(RandomForestClassifier(n_estimators=10, random_state=42), X_train, y_train)
+    return xai
+
+
+def _accuracy(xai, X, y):
+    return float(np.mean(xai.model.predict(xai.preprocessor.transform(X)) == np.asarray(y)))
+
+
+def test_analyze_on_test_data_readme_call(fitted_on_train, train_test):
+    # README: results = xai.analyze(X_test, y_test)
+    X_train, X_test, y_train, y_test = train_test
+    results = fitted_on_train.analyze(X_test, y_test)
+    perf = results["model_performance"]
+    assert perf["accuracy"] == pytest.approx(_accuracy(fitted_on_train, X_test, y_test))
+    assert perf["accuracy"] != pytest.approx(_accuracy(fitted_on_train, X_train, y_train))
+    assert perf["confusion_matrix"].sum() == len(y_test)
+
+
+def test_analyze_without_data_uses_training_data(fitted_on_train, train_test):
+    X_train, _, y_train, _ = train_test
+    results = fitted_on_train.analyze()
+    perf = results["model_performance"]
+    assert perf["accuracy"] == pytest.approx(_accuracy(fitted_on_train, X_train, y_train))
+    assert perf["confusion_matrix"].sum() == len(y_train)
+
+
+def test_analyze_on_test_data_with_batch_size(fitted_on_train, train_test):
+    _, X_test, _, y_test = train_test
+    results = fitted_on_train.analyze(X_test, y_test, batch_size=50, instance_index=1)
+    assert results["model_performance"]["confusion_matrix"].sum() == len(y_test)
+
+
+def test_analyze_requires_both_x_and_y(fitted_on_train, train_test):
+    _, X_test, _, _ = train_test
+    with pytest.raises(ValueError):
+        fitted_on_train.analyze(X_test)
+
+
 @pytest.mark.parametrize("invalid_input", [
     {},
     {"invalid_feature": 1},
@@ -273,6 +321,14 @@ def test_fit_and_predict_with_numpy_arrays():
     prediction, probabilities = xai.predict(X[:5])
     assert prediction.shape == (5,)
     assert probabilities.shape == (5, 2)
+
+
+def test_analyze_numpy_test_data_after_numpy_fit():
+    X, y = make_classification(n_samples=200, n_features=6, random_state=0)
+    xai = XAIWrapper()
+    xai.fit(RandomForestClassifier(n_estimators=10, random_state=0), X[:150], y[:150])
+    results = xai.analyze(X[150:], y[150:])
+    assert results["model_performance"]["confusion_matrix"].sum() == 50
 
 
 def test_fit_with_numpy_array_uses_given_feature_names():

@@ -204,17 +204,30 @@ class XAIWrapper:
 
 
 
-    def analyze(self, batch_size=None, parallel=False, instance_index=0):
+    def analyze(self, X=None, y=None, batch_size=None, parallel=False, instance_index=0):
+        """Analyze the fitted model.
+
+        If ``X`` and ``y`` are given (e.g. a held-out test set), ``model_performance`` is
+        computed on them after the same preprocessing ``fit`` used. Otherwise it is
+        computed on the training data.
+        """
         if self.model is None:
             raise ValueError("The wrapper is not fitted yet. Call fit() before analyze().")
         logger.debug("Analysing...")
+        if (X is None) != (y is None):
+            raise ValueError("Pass both X and y to analyze(), or neither.")
+        if X is not None:
+            eval_X, eval_y = self._preprocess_eval_data(X, y)
+        else:
+            eval_X, eval_y = self.X, self.y
         results = {}
 
         logger.info("Evaluating model performance...")
         if batch_size:
-            results['model_performance'] = self._process_in_batches(self._evaluate_model_in_batches, batch_size, parallel)
+            results['model_performance'] = self._process_in_batches(self._evaluate_model_in_batches, batch_size, parallel,
+                                                                    X=eval_X, y=eval_y)
         else:
-            results['model_performance'] = evaluate_model(self.model, self.X, self.y, self.is_classifier)
+            results['model_performance'] = evaluate_model(self.model, eval_X, eval_y, self.is_classifier)
 
         logger.info("Calculating feature importance...")
         self.feature_importance = self._calculate_feature_importance()
@@ -257,22 +270,35 @@ class XAIWrapper:
         self.results = results
         return results
 
-    def _process_in_batches(self, batch_func, batch_size, parallel=False):
+    def _preprocess_eval_data(self, X, y):
+        if self.model is None:
+            raise ValueError("Model has not been fitted. Please run fit() first.")
+        if len(X) != len(y):
+            raise ValueError(f"X and y have different lengths: {len(X)} != {len(y)}")
+        X = self._preprocess_input(X)
+        y = np.asarray(y)
+        if self.label_encoder is not None:
+            y = self.label_encoder.transform(y)
+        return X, y
+
+    def _process_in_batches(self, batch_func, batch_size, parallel=False, X=None, y=None):
+        if X is None:
+            X, y = self.X, self.y
         results = []
-        num_batches = (len(self.X) + batch_size - 1) // batch_size  # Calculate number of batches
+        num_batches = (len(X) + batch_size - 1) // batch_size  # Calculate number of batches
 
         if parallel:
             from multiprocessing import Pool
             with Pool() as pool:
                 batch_results = pool.starmap(
-                    batch_func, 
-                    [(self.X[i:i + batch_size], self.y[i:i + batch_size]) for i in range(0, len(self.X), batch_size)]
+                    batch_func,
+                    [(X[i:i + batch_size], y[i:i + batch_size]) for i in range(0, len(X), batch_size)]
                 )
             results.extend(batch_results)
         else:
-            for i in range(0, len(self.X), batch_size):
-                X_batch = self.X[i:i + batch_size]
-                y_batch = self.y[i:i + batch_size]
+            for i in range(0, len(X), batch_size):
+                X_batch = X[i:i + batch_size]
+                y_batch = y[i:i + batch_size]
                 batch_result = batch_func(X_batch, y_batch)
                 results.append(batch_result)
 
