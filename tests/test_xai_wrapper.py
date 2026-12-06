@@ -102,15 +102,14 @@ def test_analyze_with_different_models(sample_data, sample_models, model_name):
     assert len(results["shap_values"]) == len(X)
 
 
-def test_shap_error_is_raised_not_hidden_by_logging(caplog):
+def test_shap_error_is_raised_not_hidden_by_logging():
     class Broken:
         def predict(self, X):
             raise RuntimeError("boom")
 
     X = np.zeros((5, 2))
-    with caplog.at_level("ERROR"):
-        with pytest.raises(ExplainableAIError, match="boom"):
-            calculate_shap_values(Broken(), X, ["a", "b"])
+    with pytest.raises(ExplainableAIError, match="boom"):
+        calculate_shap_values(Broken(), X, ["a", "b"])
 
 
 def test_explain_prediction(fitted, sample_data):
