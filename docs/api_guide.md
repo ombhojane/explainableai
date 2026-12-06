@@ -124,7 +124,7 @@ print(f"Explanation: {exp}")
 #### 5. generate_report()
 
 ```python
-xai.generate_report(filename='xai_report.pdf')
+xai.generate_report(filename='xai_report.pdf', sections=None)
 ```
 
 Generates a comprehensive PDF report of the analysis.
@@ -133,10 +133,14 @@ Generates a comprehensive PDF report of the analysis.
 - `filename`: Name of the output PDF file
   - Type: string
   - Default: 'xai_report.pdf'
+- `sections`: Sections to include. `None` includes all of them. Unknown names raise `ValueError`.
+  - Type: list of strings from 'model_comparison', 'model_performance', 'feature_importance', 'visualization', 'llm_explanation'
+  - Default: None
 
 **Example:**
 ```python
 xai.generate_report('breast_cancer_analysis.pdf')
+xai.generate_report('summary.pdf', sections=['model_performance', 'feature_importance'])
 ```
 
 #### 6. perform_eda()

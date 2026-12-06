@@ -1,5 +1,6 @@
 from sklearn.metrics import mean_squared_error, r2_score, accuracy_score, f1_score
 from sklearn.inspection import permutation_importance
+from sklearn.base import is_classifier
 import numpy as np
 import logging
 
@@ -25,20 +26,17 @@ def explain_model(model, X_train, y_train, X_test, y_test, feature_names):
 
 def calculate_metrics(model, X_test, y_test):
     logger.debug("Calculation of metrics...")
-    try:
-        y_pred = model.predict(X_test)
-        
-        if len(np.unique(y_test)) == 2:  # Binary classification
-            logger.info("Binary classification... ")
-            return {
-                "accuracy": accuracy_score(y_test, y_pred),
-                "f1_score": f1_score(y_test, y_pred, average='weighted')
-            }
-        else:  # Regression or multi-class classification
-            logger.info("Multiclass classification...")
-            return {
-                "mse": mean_squared_error(y_test, y_pred),
-                "r2": r2_score(y_test, y_pred)
-            }
-    except Exception as e:
-        logger.error(f"Some error occurred in metric calculation...{str(e)}")
+    y_pred = model.predict(X_test)
+
+    # Decide from the model, not from the number of unique labels in y_test.
+    if is_classifier(model):
+        logger.info("Classification metrics...")
+        return {
+            "accuracy": accuracy_score(y_test, y_pred),
+            "f1_score": f1_score(y_test, y_pred, average='weighted')
+        }
+    logger.info("Regression metrics...")
+    return {
+        "mse": mean_squared_error(y_test, y_pred),
+        "r2": r2_score(y_test, y_pred)
+    }

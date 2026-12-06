@@ -8,17 +8,13 @@ import io
 import base64
 from .logging_config import logger
 from .exceptions import ExplainableAIError
+from .feature_analysis import compute_shap_values
 
 def calculate_shap_values(model, X, feature_names):
     logger.debug("Calculating SHAP values...")
     try:
         X_df = pd.DataFrame(X, columns=feature_names)
-        if hasattr(model, 'predict_proba'):
-            explainer = shap.TreeExplainer(model)
-            shap_values = explainer.shap_values(X_df)
-        else:
-            explainer = shap.Explainer(model, X_df)
-            shap_values = explainer(X_df)
+        shap_values = compute_shap_values(model, X_df)
         logger.info("SHAP values calculated successfully.")
         return shap_values
     except Exception as e:

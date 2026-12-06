@@ -52,54 +52,63 @@ class XAIWrapper:
 
     def fit(self, models, X, y, feature_names=None):
         logger.debug("Fitting the model...")
-        try:
-            if isinstance(models, dict):
-                self.models = models
-            else:
-                self.models = {'Model': models}
-            self.X = X
-            self.y = y
-            self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
-            self.is_classifier = all(hasattr(model, "predict_proba") for model in self.models.values())
+        if isinstance(models, dict):
+            self.models = models
+        else:
+            self.models = {'Model': models}
+        if not isinstance(X, pd.DataFrame):
+            X = np.asarray(X)
+            if X.ndim != 2:
+                raise ValueError(f"X must be 2-dimensional, got shape {X.shape}")
+            if feature_names is None:
+                feature_names = [f"feature_{i}" for i in range(X.shape[1])]
+            elif len(feature_names) != X.shape[1]:
+                raise ValueError(f"feature_names has {len(feature_names)} names but X has {X.shape[1]} columns")
+            X = pd.DataFrame(X, columns=list(feature_names))
+        self.X = X
+        self.y = y
+        self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
+        self.is_classifier = all(hasattr(model, "predict_proba") for model in self.models.values())
 
-            logger.info(f"{Fore.BLUE}Preprocessing data...{Style.RESET_ALL}")
-            self._preprocess_data()
+        logger.info(f"{Fore.BLUE}Preprocessing data...{Style.RESET_ALL}")
+        self._preprocess_data()
 
-            logger.info(f"{Fore.BLUE}Fitting models and analyzing...{Style.RESET_ALL}")
-            self.model_comparison_results = self._compare_models()
+        logger.info(f"{Fore.BLUE}Fitting models and analyzing...{Style.RESET_ALL}")
+        self.model_comparison_results = self._compare_models()
 
-            # Select the best model based on cv_score
-            best_model_name = max(self.model_comparison_results, key=lambda x: self.model_comparison_results[x]['cv_score'])
-            self.model = self.models[best_model_name]
-            self.model.fit(self.X, self.y)
-            
-            logger.info("Model fitting is complete...")
-            return self
-        except Exception as e:
-            logger.error(f"Some error occur while fitting the models...{str(e)}")
-    
-    
+        # Select the best model based on cv_score
+        best_model_name = max(self.model_comparison_results, key=lambda x: self.model_comparison_results[x]['cv_score'])
+        self.model = self.models[best_model_name]
+        self.model.fit(self.X, self.y)
+
+        logger.info("Model fitting is complete...")
+        return self
+
     def _compare_models(self):
         logger.debug("Comparing the models...")
-        try:
-            results = {}
-            for name, model in self.models.items():
-                cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring='roc_auc' if self.is_classifier else 'r2')
-                model.fit(self.X, self.y)
-                test_score = model.score(self.X, self.y)
-                results[name] = {
-                    'cv_score': cv_scores.mean(),
-                    'test_score': test_score
-                }
-            logger.info("Comparing successfully...")
-            return results
-        except Exception as e:
-            logger.error(f"Some error occur while comparing models...{str(e)}")
+        results = {}
+        if not self.is_classifier:
+            scoring = 'r2'
+        elif len(np.unique(self.y)) > 2:
+            scoring = 'roc_auc_ovr'  # plain 'roc_auc' only supports binary targets
+        else:
+            scoring = 'roc_auc'
+        for name, model in self.models.items():
+            # error_score='raise': a failing fold must not turn into a silent NaN score
+            cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring=scoring, error_score='raise')
+            model.fit(self.X, self.y)
+            test_score = model.score(self.X, self.y)
+            results[name] = {
+                'cv_score': cv_scores.mean(),
+                'test_score': test_score
+            }
+        logger.info("Comparing successfully...")
+        return results
 
     def _preprocess_data(self):
         # Identify categorical and numerical columns
         self.categorical_columns = self.X.select_dtypes(include=['object', 'category']).columns
-        self.numerical_columns = self.X.select_dtypes(include=['int64', 'float64']).columns
+        self.numerical_columns = self.X.select_dtypes(include=['number', 'bool']).columns
 
         # Create preprocessing steps
         logger.debug("Creating Preprocessing Steps...")
@@ -143,7 +152,7 @@ class XAIWrapper:
 
         # Identify categorical and numerical columns
         self.categorical_columns = X.select_dtypes(include=['object', 'category']).columns
-        self.numerical_columns = X.select_dtypes(include=['int64', 'float64']).columns
+        self.numerical_columns = X.select_dtypes(include=['number', 'bool']).columns
 
         # Create preprocessing steps
         numeric_transformer = Pipeline(steps=[
@@ -195,15 +204,30 @@ class XAIWrapper:
 
 
 
-    def analyze(self, batch_size=None, parallel=False, instance_index=0):
+    def analyze(self, X=None, y=None, batch_size=None, parallel=False, instance_index=0):
+        """Analyze the fitted model.
+
+        If ``X`` and ``y`` are given (e.g. a held-out test set), ``model_performance`` is
+        computed on them after the same preprocessing ``fit`` used. Otherwise it is
+        computed on the training data.
+        """
+        if self.model is None:
+            raise ValueError("The wrapper is not fitted yet. Call fit() before analyze().")
         logger.debug("Analysing...")
+        if (X is None) != (y is None):
+            raise ValueError("Pass both X and y to analyze(), or neither.")
+        if X is not None:
+            eval_X, eval_y = self._preprocess_eval_data(X, y)
+        else:
+            eval_X, eval_y = self.X, self.y
         results = {}
 
         logger.info("Evaluating model performance...")
         if batch_size:
-            results['model_performance'] = self._process_in_batches(self._evaluate_model_in_batches, batch_size, parallel)
+            results['model_performance'] = self._process_in_batches(self._evaluate_model_in_batches, batch_size, parallel,
+                                                                    X=eval_X, y=eval_y)
         else:
-            results['model_performance'] = evaluate_model(self.model, self.X, self.y, self.is_classifier)
+            results['model_performance'] = evaluate_model(self.model, eval_X, eval_y, self.is_classifier)
 
         logger.info("Calculating feature importance...")
         self.feature_importance = self._calculate_feature_importance()
@@ -224,7 +248,7 @@ class XAIWrapper:
             cv_results = self._process_in_batches(self._cross_validate_in_batches, batch_size, parallel)
             results['cv_scores'] = (np.mean(cv_results['mean_score']), np.mean(cv_results['std_score']))
         else:
-            mean_score, std_score = cross_validate(self.model, self.X, self.y)
+            mean_score, std_score = cross_validate(self.model, self.X, self.y, scoring=self._cv_scoring())
             results['cv_scores'] = (mean_score, std_score)
 
         logger.info("Model comparison results:")
@@ -246,22 +270,35 @@ class XAIWrapper:
         self.results = results
         return results
 
-    def _process_in_batches(self, batch_func, batch_size, parallel=False):
+    def _preprocess_eval_data(self, X, y):
+        if self.model is None:
+            raise ValueError("Model has not been fitted. Please run fit() first.")
+        if len(X) != len(y):
+            raise ValueError(f"X and y have different lengths: {len(X)} != {len(y)}")
+        X = self._preprocess_input(X)
+        y = np.asarray(y)
+        if self.label_encoder is not None:
+            y = self.label_encoder.transform(y)
+        return X, y
+
+    def _process_in_batches(self, batch_func, batch_size, parallel=False, X=None, y=None):
+        if X is None:
+            X, y = self.X, self.y
         results = []
-        num_batches = (len(self.X) + batch_size - 1) // batch_size  # Calculate number of batches
+        num_batches = (len(X) + batch_size - 1) // batch_size  # Calculate number of batches
 
         if parallel:
             from multiprocessing import Pool
             with Pool() as pool:
                 batch_results = pool.starmap(
-                    batch_func, 
-                    [(self.X[i:i + batch_size], self.y[i:i + batch_size]) for i in range(0, len(self.X), batch_size)]
+                    batch_func,
+                    [(X[i:i + batch_size], y[i:i + batch_size]) for i in range(0, len(X), batch_size)]
                 )
             results.extend(batch_results)
         else:
-            for i in range(0, len(self.X), batch_size):
-                X_batch = self.X[i:i + batch_size]
-                y_batch = self.y[i:i + batch_size]
+            for i in range(0, len(X), batch_size):
+                X_batch = X[i:i + batch_size]
+                y_batch = y[i:i + batch_size]
                 batch_result = batch_func(X_batch, y_batch)
                 results.append(batch_result)
 
@@ -280,8 +317,11 @@ class XAIWrapper:
         return calculate_shap_values(self.model, X_batch, self.feature_names)
     
     def _cross_validate_in_batches(self, X_batch, y_batch):
-        mean_score, std_score = cross_validate(self.model, X_batch, y_batch)
+        mean_score, std_score = cross_validate(self.model, X_batch, y_batch, scoring=self._cv_scoring())
         return {'mean_score': mean_score, 'std_score': std_score}
+
+    def _cv_scoring(self):
+        return 'accuracy' if self.is_classifier else 'r2'
 
     def _aggregate_results(self, results):
         if isinstance(results[0], np.ndarray):  # Check if the result is a NumPy array (SHAP values)
@@ -311,14 +351,17 @@ class XAIWrapper:
         
         return aggregated_result
 
-    def generate_report(self, filename='xai_report.pdf'):
+    def generate_report(self, filename='xai_report.pdf', sections=None):
+        """Write a PDF report of the last analyze() run.
+
+        sections: None for every section, or a list of section names from
+        'model_comparison', 'model_performance', 'feature_importance',
+        'visualization', 'llm_explanation'.
+        """
         if self.results is None:
             raise ValueError("No analysis results available. Please run analyze() first.")
 
-        report = ReportGenerator(filename)
-        report.add_heading("Explainable AI Report")
-
-        sections = {
+        available = {
             'model_comparison': self._generate_model_comparison,
             'model_performance': self._generate_model_performance,
             'feature_importance': self._generate_feature_importance,
@@ -326,13 +369,20 @@ class XAIWrapper:
             'llm_explanation': self._generate_llm_explanation
         }
 
-        if input("Do you want all sections in the xai_report? (y/n) ").lower() in ['y', 'yes']:
-            for section_func in sections.values():
+        if sections is None:
+            sections = list(available)
+        elif isinstance(sections, str):
+            sections = [sections]
+        unknown = [name for name in sections if name not in available]
+        if unknown:
+            raise ValueError(f"Unknown report section(s): {unknown}. "
+                             f"Choose from {list(available)}.")
+
+        report = ReportGenerator(filename)
+        report.add_heading("Explainable AI Report")
+        for name, section_func in available.items():
+            if name in sections:
                 section_func(report)
-        else:
-            for section, section_func in sections.items():
-                if input(f"Do you want {section} in xai_report? (y/n) ").lower() in ['y', 'yes']:
-                    section_func(report)
         self._generate_shap_lime_visualizations(report)
 
         report.generate()
@@ -381,45 +431,48 @@ class XAIWrapper:
 
     def _generate_llm_explanation(self, report):
         report.add_heading("LLM Explanation", level=2)
-        report.add_llm_explanation(self.results['llm_explanation'])
+        explanation = self.results.get('llm_explanation')
+        if explanation is None:
+            report.add_paragraph("No LLM explanation available.")
+        else:
+            report.add_llm_explanation(explanation)
         
             
     def predict(self, X):
         logger.debug("Prediction...")
-        try:
-            if self.model is None:
-                raise ValueError("Model has not been fitted. Please run fit() first.")
-            
-            X = self._preprocess_input(X)
-            
-            if self.is_classifier:
-                prediction = self.model.predict(X)
-                probabilities = self.model.predict_proba(X)
-                if self.label_encoder:
-                    prediction = self.label_encoder.inverse_transform(prediction)
-                logger.info("Prediction Completed...")
-                return prediction, probabilities
-            else:
-                prediction = self.model.predict(X)
-                logger.info("Prediction Completed...")
-                return prediction
-        except Exception as e:
-            logger.error(f"Error in prediction...{str(e)}")
+        if self.model is None:
+            raise ValueError("Model has not been fitted. Please run fit() first.")
+
+        X = self._preprocess_input(X)
+
+        if self.is_classifier:
+            prediction = self.model.predict(X)
+            probabilities = self.model.predict_proba(X)
+            if self.label_encoder:
+                prediction = self.label_encoder.inverse_transform(prediction)
+            logger.info("Prediction Completed...")
+            return prediction, probabilities
+        else:
+            prediction = self.model.predict(X)
+            logger.info("Prediction Completed...")
+            return prediction
 
     def _preprocess_input(self, X):
         # Ensure X is a DataFrame
         logger.debug("Preproceesing input...")
-        try:
-            if not isinstance(X, pd.DataFrame):
-                X = pd.DataFrame(X, columns=self.feature_names)
+        if not isinstance(X, pd.DataFrame):
+            X = pd.DataFrame(X, columns=self.preprocessor.feature_names_in_)
 
-            # Apply the same preprocessing as during training
-            X = self.preprocessor.transform(X)
-            logger.info("Preprocessing the data...")
+        expected_columns = self.numerical_columns.tolist() + self.categorical_columns.tolist()
+        missing = [col for col in expected_columns if col not in X.columns]
+        if missing:
+            raise ValueError(f"Input is missing feature columns: {missing}")
 
-            return X
-        except Exception as e:
-            logger.error(f"Some error occur in preprocessing the inpur...{str(e)}")
+        # Apply the same preprocessing as during training
+        X = self.preprocessor.transform(X)
+        logger.info("Preprocessing the data...")
+
+        return X
 
     def explain_prediction(self, input_data):
         logger.debug("Explaining the prediction...")
