@@ -8,9 +8,10 @@ import os
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.datasets import make_classification
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.datasets import make_classification, make_regression
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
 from sklearn.neural_network import MLPClassifier
 from xgboost import XGBClassifier
 
@@ -161,6 +162,19 @@ def test_cross_validation(fitted):
     results = fitted.analyze()
     assert len(results["cv_scores"]) == 2
     assert all(isinstance(s, (float, np.floating)) for s in results["cv_scores"])
+
+
+def test_cross_validation_regressor_uses_r2():
+    X, y = make_regression(n_samples=200, n_features=5, random_state=0)
+    X, y = pd.DataFrame(X, columns=[f"feature_{i}" for i in range(5)]), pd.Series(y)
+    model = RandomForestRegressor(n_estimators=10, random_state=0)
+    xai = XAIWrapper()
+    xai.fit(model, X, y)
+    mean_score, std_score = xai.analyze()["cv_scores"]
+    expected = cross_val_score(model, X, y, cv=5, scoring="r2")
+    assert not np.isnan(mean_score) and not np.isnan(std_score)
+    assert mean_score == pytest.approx(expected.mean())
+    assert std_score == pytest.approx(expected.std())
 
 
 @SHAP_NON_TREE

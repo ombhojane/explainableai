@@ -49,10 +49,10 @@ def evaluate_regressor(model, X, y):
     except Exception as e:
         logger.error(f"Some error in model prediction...{str(e)}")
 
-def cross_validate(model, X, y, cv=5):
+def cross_validate(model, X, y, cv=5, scoring='accuracy'):
     logger.debug("Cross validation...")
     try:
-        scores = cross_val_score(model, X, y, cv=cv, scoring='accuracy')
+        scores = cross_val_score(model, X, y, cv=cv, scoring=scoring)
         logger.info("validated...")
         return scores.mean(), scores.std()
     except Exception as e:

@@ -235,7 +235,7 @@ class XAIWrapper:
             cv_results = self._process_in_batches(self._cross_validate_in_batches, batch_size, parallel)
             results['cv_scores'] = (np.mean(cv_results['mean_score']), np.mean(cv_results['std_score']))
         else:
-            mean_score, std_score = cross_validate(self.model, self.X, self.y)
+            mean_score, std_score = cross_validate(self.model, self.X, self.y, scoring=self._cv_scoring())
             results['cv_scores'] = (mean_score, std_score)
 
         logger.info("Model comparison results:")
@@ -291,8 +291,11 @@ class XAIWrapper:
         return calculate_shap_values(self.model, X_batch, self.feature_names)
     
     def _cross_validate_in_batches(self, X_batch, y_batch):
-        mean_score, std_score = cross_validate(self.model, X_batch, y_batch)
+        mean_score, std_score = cross_validate(self.model, X_batch, y_batch, scoring=self._cv_scoring())
         return {'mean_score': mean_score, 'std_score': std_score}
+
+    def _cv_scoring(self):
+        return 'accuracy' if self.is_classifier else 'r2'
 
     def _aggregate_results(self, results):
         if isinstance(results[0], np.ndarray):  # Check if the result is a NumPy array (SHAP values)
