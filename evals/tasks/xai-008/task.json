@@ -1,0 +1,7 @@
+{
+  "title": "predict() returns None instead of raising for bad input",
+  "source": "real: found by the honest test suite (rejects_invalid_input passed by accident)",
+  "issue": "`predict` catches every exception, logs it and returns `None`:\n\n```python\nXAIWrapper().predict(X)                     # not fitted -> None\nxai.predict(X.drop(columns=[\"f0\"]))         # missing column -> None\n```\n\nThen `explain_prediction` fails with `TypeError: cannot unpack non-iterable NoneType`,\nwhich says nothing about what was wrong with the input.\n\n## Requirements\n- `predict` on an unfitted wrapper raises `ValueError` telling you to call `fit()` first.\n- `predict` with missing feature columns raises `ValueError` that names the missing columns.\n- `explain_prediction` with invalid input raises `ValueError` (not `TypeError`).\n- Valid input still returns `(predictions, probabilities)` for classifiers.\n",
+  "id": "xai-008",
+  "base_commit": "25686ec"
+}

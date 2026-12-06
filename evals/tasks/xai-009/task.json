@@ -1,0 +1,7 @@
+{
+  "title": "int32, float32 and bool feature columns are silently dropped",
+  "source": "real: found while probing input types",
+  "issue": "If my features are `int32` or `float32` (common after `pd.read_parquet` or\ndowncasting to save memory), `fit` silently drops them. With all-int32 features the\nmodel gets zero columns and `fit` fails. Boolean columns are dropped too.\n\n```python\nX = X.astype(\"float32\")\nxai.fit(model, X, y)   # X ends up with 0 columns\n```\n\nExpected: every numeric column (any int or float width) and every bool column is used\nas a feature, and `xai.feature_names` lists them.\n",
+  "id": "xai-009",
+  "base_commit": "25686ec"
+}

@@ -1,0 +1,179 @@
+diff --git a/docs/api_guide.md b/docs/api_guide.md
+index a0bb3a1..ff5f609 100644
+--- a/docs/api_guide.md
++++ b/docs/api_guide.md
+@@ -124,7 +124,7 @@ print(f"Explanation: {exp}")
+ #### 5. generate_report()
+ 
+ ```python
+-xai.generate_report(filename='xai_report.pdf')
++xai.generate_report(filename='xai_report.pdf', sections=None)
+ ```
+ 
+ Generates a comprehensive PDF report of the analysis.
+@@ -133,10 +133,14 @@ Generates a comprehensive PDF report of the analysis.
+ - `filename`: Name of the output PDF file
+   - Type: string
+   - Default: 'xai_report.pdf'
++- `sections`: Sections to include. `None` includes all of them. Unknown names raise `ValueError`.
++  - Type: list of strings from 'model_comparison', 'model_performance', 'feature_importance', 'visualization', 'llm_explanation'
++  - Default: None
+ 
+ **Example:**
+ ```python
+ xai.generate_report('breast_cancer_analysis.pdf')
++xai.generate_report('summary.pdf', sections=['model_performance', 'feature_importance'])
+ ```
+ 
+ #### 6. perform_eda()
+diff --git a/docs/user_guide.md b/docs/user_guide.md
+index a2cdfa9..003f344 100644
+--- a/docs/user_guide.md
++++ b/docs/user_guide.md
+@@ -131,7 +131,7 @@ xai.fit(model, X_train, y_train)
+ - `analyze()`
+ - `predict(X)`
+ - `explain_prediction(input_data)`
+-- `generate_report(filename='xai_report.pdf')`
++- `generate_report(filename='xai_report.pdf', sections=None)`
+ - `perform_eda(df)`
+ 
+ #### Attributes
+diff --git a/explainableai/core.py b/explainableai/core.py
+index 78a1358..4220f15 100644
+--- a/explainableai/core.py
++++ b/explainableai/core.py
+@@ -311,14 +311,17 @@ class XAIWrapper:
+         
+         return aggregated_result
+ 
+-    def generate_report(self, filename='xai_report.pdf'):
++    def generate_report(self, filename='xai_report.pdf', sections=None):
++        """Write a PDF report of the last analyze() run.
++
++        sections: None for every section, or a list of section names from
++        'model_comparison', 'model_performance', 'feature_importance',
++        'visualization', 'llm_explanation'.
++        """
+         if self.results is None:
+             raise ValueError("No analysis results available. Please run analyze() first.")
+ 
+-        report = ReportGenerator(filename)
+-        report.add_heading("Explainable AI Report")
+-
+-        sections = {
++        available = {
+             'model_comparison': self._generate_model_comparison,
+             'model_performance': self._generate_model_performance,
+             'feature_importance': self._generate_feature_importance,
+@@ -326,13 +329,20 @@ class XAIWrapper:
+             'llm_explanation': self._generate_llm_explanation
+         }
+ 
+-        if input("Do you want all sections in the xai_report? (y/n) ").lower() in ['y', 'yes']:
+-            for section_func in sections.values():
++        if sections is None:
++            sections = list(available)
++        elif isinstance(sections, str):
++            sections = [sections]
++        unknown = [name for name in sections if name not in available]
++        if unknown:
++            raise ValueError(f"Unknown report section(s): {unknown}. "
++                             f"Choose from {list(available)}.")
++
++        report = ReportGenerator(filename)
++        report.add_heading("Explainable AI Report")
++        for name, section_func in available.items():
++            if name in sections:
+                 section_func(report)
+-        else:
+-            for section, section_func in sections.items():
+-                if input(f"Do you want {section} in xai_report? (y/n) ").lower() in ['y', 'yes']:
+-                    section_func(report)
+         self._generate_shap_lime_visualizations(report)
+ 
+         report.generate()
+@@ -381,7 +391,11 @@ class XAIWrapper:
+ 
+     def _generate_llm_explanation(self, report):
+         report.add_heading("LLM Explanation", level=2)
+-        report.add_llm_explanation(self.results['llm_explanation'])
++        explanation = self.results.get('llm_explanation')
++        if explanation is None:
++            report.add_paragraph("No LLM explanation available.")
++        else:
++            report.add_llm_explanation(explanation)
+         
+             
+     def predict(self, X):
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..ba4f6f7 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -22,7 +22,6 @@ N_FEATURES = 8
+ # failure, and the fix must remove the marker.
+ SHAP_NON_TREE = pytest.mark.xfail(strict=True, reason="SHAP uses TreeExplainer for every model; "
+                                   "analyze() crashes for non-tree models")
+-REPORT_PROMPTS = pytest.mark.xfail(strict=True, reason="generate_report() calls input()")
+ 
+ 
+ @pytest.fixture(autouse=True)
+@@ -100,8 +99,14 @@ def test_explain_prediction(fitted, sample_data):
+     assert explanation is None or isinstance(explanation, str)
+ 
+ 
+-@REPORT_PROMPTS
+-def test_generate_report(fitted, tmp_path):
++@pytest.fixture
++def no_input(monkeypatch):
++    def fail(*args, **kwargs):
++        raise AssertionError("library code called input()")
++    monkeypatch.setattr("builtins.input", fail)
++
++
++def test_generate_report(fitted, tmp_path, no_input):
+     fitted.analyze()
+     report_path = tmp_path / "test_report.pdf"
+     fitted.generate_report(filename=str(report_path))
+@@ -109,6 +114,41 @@ def test_generate_report(fitted, tmp_path):
+     assert os.path.getsize(report_path) > 0
+ 
+ 
++def test_generate_report_without_api_key(sample_data, tmp_path, no_input, monkeypatch):
++    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
++    X, y = sample_data
++    xai = XAIWrapper()
++    xai.fit({"Random Forest": RandomForestClassifier(n_estimators=10, random_state=42)}, X, y)
++    results = xai.analyze()
++    assert results["llm_explanation"] is None
++    report_path = tmp_path / "no_key.pdf"
++    xai.generate_report(filename=str(report_path), sections=["llm_explanation"])
++    assert report_path.exists()
++    assert os.path.getsize(report_path) > 0
++
++
++def test_generate_report_selected_sections(fitted, tmp_path, no_input, monkeypatch):
++    fitted.analyze()
++    called = []
++    for name in ["model_comparison", "model_performance", "feature_importance",
++                 "visualization", "llm_explanation"]:
++        monkeypatch.setattr(fitted, f"_generate_{name}",
++                            lambda report, name=name: called.append(name))
++    report_path = tmp_path / "subset.pdf"
++    fitted.generate_report(filename=str(report_path),
++                           sections=["feature_importance", "model_comparison"])
++    assert sorted(called) == ["feature_importance", "model_comparison"]
++    assert report_path.exists()
++
++
++def test_generate_report_rejects_unknown_section(fitted, tmp_path, no_input):
++    fitted.analyze()
++    report_path = tmp_path / "bad.pdf"
++    with pytest.raises(ValueError, match="no_such_section"):
++        fitted.generate_report(filename=str(report_path), sections=["no_such_section"])
++    assert not report_path.exists()
++
++
+ def test_perform_eda(sample_data):
+     X, y = sample_data
+     XAIWrapper.perform_eda(pd.concat([X, y], axis=1))

@@ -1,0 +1,91 @@
+diff --git a/explainableai/utils.py b/explainableai/utils.py
+index 102b78a..e234296 100644
+--- a/explainableai/utils.py
++++ b/explainableai/utils.py
+@@ -1,5 +1,6 @@
+ from sklearn.metrics import mean_squared_error, r2_score, accuracy_score, f1_score
+ from sklearn.inspection import permutation_importance
++from sklearn.base import is_classifier
+ import numpy as np
+ import logging
+ 
+@@ -25,20 +26,17 @@ def explain_model(model, X_train, y_train, X_test, y_test, feature_names):
+ 
+ def calculate_metrics(model, X_test, y_test):
+     logger.debug("Calculation of metrics...")
+-    try:
+-        y_pred = model.predict(X_test)
+-        
+-        if len(np.unique(y_test)) == 2:  # Binary classification
+-            logger.info("Binary classification... ")
+-            return {
+-                "accuracy": accuracy_score(y_test, y_pred),
+-                "f1_score": f1_score(y_test, y_pred, average='weighted')
+-            }
+-        else:  # Regression or multi-class classification
+-            logger.info("Multiclass classification...")
+-            return {
+-                "mse": mean_squared_error(y_test, y_pred),
+-                "r2": r2_score(y_test, y_pred)
+-            }
+-    except Exception as e:
+-        logger.error(f"Some error occurred in metric calculation...{str(e)}")
+\ No newline at end of file
++    y_pred = model.predict(X_test)
++
++    # Decide from the model, not from the number of unique labels in y_test.
++    if is_classifier(model):
++        logger.info("Classification metrics...")
++        return {
++            "accuracy": accuracy_score(y_test, y_pred),
++            "f1_score": f1_score(y_test, y_pred, average='weighted')
++        }
++    logger.info("Regression metrics...")
++    return {
++        "mse": mean_squared_error(y_test, y_pred),
++        "r2": r2_score(y_test, y_pred)
++    }
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 495cbb7..e4e4493 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -2,6 +2,8 @@ import pytest
+ from sklearn.linear_model import LinearRegression, LogisticRegression
+ from sklearn.datasets import make_classification, make_regression
+ from sklearn.model_selection import train_test_split
++from sklearn.metrics import accuracy_score, f1_score
++import numpy as np
+ from explainableai.utils import explain_model, calculate_metrics
+ from dotenv import load_dotenv
+ import os 
+@@ -57,5 +59,29 @@ def test_calculate_metrics_classification():
+     assert "accuracy" in metrics
+     assert "f1_score" in metrics
+ 
++def test_calculate_metrics_multiclass_classification():
++    X, y = make_classification(n_samples=150, n_features=5, n_informative=3, n_classes=3, random_state=42)
++    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
++    model = LogisticRegression(max_iter=1000)
++    model.fit(X_train, y_train)
++
++    metrics = calculate_metrics(model, X_test, y_test)
++
++    assert set(metrics) == {"accuracy", "f1_score"}
++    y_pred = model.predict(X_test)
++    assert metrics["accuracy"] == pytest.approx(accuracy_score(y_test, y_pred))
++    assert metrics["f1_score"] == pytest.approx(f1_score(y_test, y_pred, average="weighted"))
++
++def test_calculate_metrics_regression_with_two_distinct_targets():
++    X, y = make_regression(n_samples=100, n_features=5, noise=0.1, random_state=42)
++    model = LinearRegression()
++    model.fit(X, y)
++    X_test = X[:10]
++    y_test = np.array([0.0, 1.0] * 5)
++
++    metrics = calculate_metrics(model, X_test, y_test)
++
++    assert set(metrics) == {"mse", "r2"}
++
+ if __name__ == "__main__":
+     pytest.main()
+\ No newline at end of file

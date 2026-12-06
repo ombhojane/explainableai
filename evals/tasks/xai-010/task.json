@@ -1,0 +1,7 @@
+{
+  "title": "fit() fails when X is a NumPy array",
+  "source": "real: found while probing input types",
+  "issue": "scikit-learn accepts NumPy arrays everywhere, but `XAIWrapper.fit` needs a DataFrame:\nwith `X` as an array it fails on `X.columns` (and, because errors are swallowed, just\nreturns `None`).\n\n```python\nX, y = make_classification(200, 6)\nXAIWrapper().fit(RandomForestClassifier(), X, y)   # None\n```\n\n## Requirements\n- `fit` accepts NumPy arrays for `X` and `y`.\n- Feature names default to `feature_0 ... feature_{n-1}`; if `feature_names=` is given, those are used.\n- `predict` then accepts a NumPy array with the same columns.\n",
+  "id": "xai-010",
+  "base_commit": "25686ec"
+}

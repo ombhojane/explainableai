@@ -1,0 +1,66 @@
+diff --git a/explainableai/core.py b/explainableai/core.py
+index 78a1358..9162847 100644
+--- a/explainableai/core.py
++++ b/explainableai/core.py
+@@ -57,6 +57,15 @@ class XAIWrapper:
+                 self.models = models
+             else:
+                 self.models = {'Model': models}
++            if not isinstance(X, pd.DataFrame):
++                X = np.asarray(X)
++                if X.ndim != 2:
++                    raise ValueError(f"X must be 2-dimensional, got shape {X.shape}")
++                if feature_names is None:
++                    feature_names = [f"feature_{i}" for i in range(X.shape[1])]
++                elif len(feature_names) != X.shape[1]:
++                    raise ValueError(f"feature_names has {len(feature_names)} names but X has {X.shape[1]} columns")
++                X = pd.DataFrame(X, columns=list(feature_names))
+             self.X = X
+             self.y = y
+             self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
+@@ -77,6 +86,7 @@ class XAIWrapper:
+             return self
+         except Exception as e:
+             logger.error(f"Some error occur while fitting the models...{str(e)}")
++            raise
+     
+     
+     def _compare_models(self):
+@@ -411,7 +421,7 @@ class XAIWrapper:
+         logger.debug("Preproceesing input...")
+         try:
+             if not isinstance(X, pd.DataFrame):
+-                X = pd.DataFrame(X, columns=self.feature_names)
++                X = pd.DataFrame(X, columns=self.preprocessor.feature_names_in_)
+ 
+             # Apply the same preprocessing as during training
+             X = self.preprocessor.transform(X)
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..8843bde 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -147,3 +147,24 @@ def test_model_comparison(sample_data, sample_models):
+ def test_explain_prediction_rejects_invalid_input(fitted, invalid_input):
+     with pytest.raises(Exception):
+         fitted.explain_prediction(invalid_input)
++
++
++def test_fit_and_predict_with_numpy_arrays():
++    X, y = make_classification(n_samples=200, n_features=6, random_state=0)
++    xai = XAIWrapper()
++    ret = xai.fit(RandomForestClassifier(n_estimators=10, random_state=0), X, y)
++    assert ret is xai
++    assert xai.feature_names == [f"feature_{i}" for i in range(6)]
++    prediction, probabilities = xai.predict(X[:5])
++    assert prediction.shape == (5,)
++    assert probabilities.shape == (5, 2)
++
++
++def test_fit_with_numpy_array_uses_given_feature_names():
++    X, y = make_classification(n_samples=200, n_features=6, random_state=0)
++    names = list("abcdef")
++    xai = XAIWrapper()
++    xai.fit(RandomForestClassifier(n_estimators=10, random_state=0), X, y, feature_names=names)
++    assert xai.feature_names == names
++    prediction, _ = xai.predict(X[:3])
++    assert prediction.shape == (3,)

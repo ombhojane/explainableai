@@ -1,0 +1,81 @@
+diff --git a/explainableai/core.py b/explainableai/core.py
+index 78a1358..fcd32c3 100644
+--- a/explainableai/core.py
++++ b/explainableai/core.py
+@@ -224,7 +224,7 @@ class XAIWrapper:
+             cv_results = self._process_in_batches(self._cross_validate_in_batches, batch_size, parallel)
+             results['cv_scores'] = (np.mean(cv_results['mean_score']), np.mean(cv_results['std_score']))
+         else:
+-            mean_score, std_score = cross_validate(self.model, self.X, self.y)
++            mean_score, std_score = cross_validate(self.model, self.X, self.y, scoring=self._cv_scoring())
+             results['cv_scores'] = (mean_score, std_score)
+ 
+         logger.info("Model comparison results:")
+@@ -280,9 +280,12 @@ class XAIWrapper:
+         return calculate_shap_values(self.model, X_batch, self.feature_names)
+     
+     def _cross_validate_in_batches(self, X_batch, y_batch):
+-        mean_score, std_score = cross_validate(self.model, X_batch, y_batch)
++        mean_score, std_score = cross_validate(self.model, X_batch, y_batch, scoring=self._cv_scoring())
+         return {'mean_score': mean_score, 'std_score': std_score}
+ 
++    def _cv_scoring(self):
++        return 'accuracy' if self.is_classifier else 'r2'
++
+     def _aggregate_results(self, results):
+         if isinstance(results[0], np.ndarray):  # Check if the result is a NumPy array (SHAP values)
+             return np.mean(results, axis=0)  # Average SHAP values across batches
+diff --git a/explainableai/model_evaluation.py b/explainableai/model_evaluation.py
+index e13e9f2..597438f 100644
+--- a/explainableai/model_evaluation.py
++++ b/explainableai/model_evaluation.py
+@@ -49,10 +49,10 @@ def evaluate_regressor(model, X, y):
+     except Exception as e:
+         logger.error(f"Some error in model prediction...{str(e)}")
+ 
+-def cross_validate(model, X, y, cv=5):
++def cross_validate(model, X, y, cv=5, scoring='accuracy'):
+     logger.debug("Cross validation...")
+     try:
+-        scores = cross_val_score(model, X, y, cv=cv, scoring='accuracy')
++        scores = cross_val_score(model, X, y, cv=cv, scoring=scoring)
+         logger.info("validated...")
+         return scores.mean(), scores.std()
+     except Exception as e:
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..0ff5faf 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -8,9 +8,10 @@ import os
+ import numpy as np
+ import pandas as pd
+ import pytest
+-from sklearn.datasets import make_classification
+-from sklearn.ensemble import RandomForestClassifier
++from sklearn.datasets import make_classification, make_regression
++from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+ from sklearn.linear_model import LogisticRegression
++from sklearn.model_selection import cross_val_score
+ from sklearn.neural_network import MLPClassifier
+ from xgboost import XGBClassifier
+ 
+@@ -127,6 +128,19 @@ def test_cross_validation(fitted):
+     assert all(isinstance(s, (float, np.floating)) for s in results["cv_scores"])
+ 
+ 
++def test_cross_validation_regressor_uses_r2():
++    X, y = make_regression(n_samples=200, n_features=5, random_state=0)
++    X, y = pd.DataFrame(X, columns=[f"feature_{i}" for i in range(5)]), pd.Series(y)
++    model = RandomForestRegressor(n_estimators=10, random_state=0)
++    xai = XAIWrapper()
++    xai.fit(model, X, y)
++    mean_score, std_score = xai.analyze()["cv_scores"]
++    expected = cross_val_score(model, X, y, cv=5, scoring="r2")
++    assert not np.isnan(mean_score) and not np.isnan(std_score)
++    assert mean_score == pytest.approx(expected.mean())
++    assert std_score == pytest.approx(expected.std())
++
++
+ @SHAP_NON_TREE
+ def test_model_comparison(sample_data, sample_models):
+     X, y = sample_data

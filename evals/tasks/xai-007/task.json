@@ -1,0 +1,7 @@
+{
+  "title": "utils.calculate_metrics reports MSE and R\u00b2 for multiclass classifiers",
+  "source": "real: found while reading utils.py",
+  "issue": "`explainableai.utils.calculate_metrics(model, X_test, y_test)` decides between\nclassification and regression by counting unique labels: exactly 2 means classification,\nanything else means regression. So a 3-class classifier gets `{\"mse\": ..., \"r2\": ...}`,\nand a regressor whose test targets happen to have 2 distinct values gets accuracy.\n\n## Requirements\n- Classifiers (binary or multiclass) get `{\"accuracy\": ..., \"f1_score\": ...}` (weighted F1).\n- Regressors get `{\"mse\": ..., \"r2\": ...}`.\n- Decide from the model, not from how many unique values `y_test` has.\n",
+  "id": "xai-007",
+  "base_commit": "25686ec"
+}

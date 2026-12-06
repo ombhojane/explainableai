@@ -1,0 +1,7 @@
+{
+  "title": "README example `xai.analyze(X_test, y_test)` crashes",
+  "source": "real: GitHub issue #99 (README call fails)",
+  "issue": "I followed the quick start in the README:\n\n```python\nxai = XAIWrapper()\nxai.fit(model, X_train, y_train)\nresults = xai.analyze(X_test, y_test)\n```\n\n`analyze(X_test, y_test)` fails with\n`ValueError: The truth value of a DataFrame is ambiguous.`\n\nI expected it to analyze the model on the held-out data I passed in. Right now there is\nno way to get test-set metrics at all: `analyze()` only evaluates on the training data.\n\n## Requirements\n- `xai.analyze(X_test, y_test)` works. `results[\"model_performance\"]` is computed on the\n  data passed in (after the same preprocessing `fit` used), not on the training data.\n- `xai.analyze()` with no data keeps working as before (training data).\n- The existing keyword arguments (`batch_size`, `parallel`, `instance_index`) keep working.\n",
+  "id": "xai-001",
+  "base_commit": "25686ec"
+}
