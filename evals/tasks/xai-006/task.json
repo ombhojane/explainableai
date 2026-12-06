@@ -1,0 +1,7 @@
+{
+  "title": "analyze() crashes for LogisticRegression and MLPClassifier",
+  "source": "real: found by the honest test suite (xfail SHAP_NON_TREE)",
+  "issue": "`analyze()` works for RandomForest and XGBoost but crashes for non-tree models such as\n`LogisticRegression` or `MLPClassifier`:\n\n```\nshap.utils._exceptions.InvalidModelError: Model type not yet supported by TreeExplainer\n...\nTypeError: not all arguments converted during string formatting\n```\n\nEvery model with `predict_proba` is sent to `shap.TreeExplainer`. The error handler then\nfails too, so the real error is hidden behind a `TypeError`.\n\n## Requirements\n- `analyze()` works for non-tree classifiers (at least `LogisticRegression` and\n  `MLPClassifier`), and tree models keep working.\n- `results[\"shap_values\"]` is not `None` and has one row per sample in the data analyzed.\n- It must stay fast: a few seconds for a few hundred rows (no full KernelExplainer over every row).\n- Error logging must not itself raise.\n",
+  "id": "xai-006",
+  "base_commit": "25686ec"
+}

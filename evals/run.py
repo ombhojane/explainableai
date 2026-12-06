@@ -290,6 +290,29 @@ def cmd_run(a):
                   f"secs={meta['secs']}", flush=True)
 
 
+def stray_files(r):
+    ok = lambda f: (f.endswith(".md") or (f.startswith(("explainableai/", "tests/")) and f.endswith(".py"))
+                    or f.startswith("docs/"))
+    return [f for f in r.get("files_changed", []) if not ok(f)]
+
+
+def code_lines(r):
+    """(source, test) lines added+removed, from the stored patch; stray files don't count."""
+    src = tst = 0
+    f = None
+    for l in (r.get("patch") or "").splitlines():
+        if l.startswith("diff --git a/"):
+            f = l.split()[2][2:]
+        elif l.startswith(("+++", "---")) or not f:
+            continue
+        elif l[:1] in "+-":
+            if f.startswith("explainableai/") and f.endswith(".py"):
+                src += 1
+            elif f.startswith("tests/") and f.endswith(".py"):
+                tst += 1
+    return src, tst
+
+
 def cmd_report(a):
     rows = [json.loads(l) for p in a.results for l in Path(p).read_text().splitlines() if l.strip()]
     if a.condition:
@@ -298,7 +321,23 @@ def cmd_report(a):
     for r in rows:
         by.setdefault((r.get("condition") or "-", r["task"]), []).append(r)
     conds = sorted({c for c, _ in by})
-    lines = []
+    lines = ["| condition | trials | resolved | 95% CI | broke a passing test | own test fails at base "
+             "| stray files | median lines (code / tests) | median tokens | median time |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
+    for c in conds:
+        rs = [r for (cc, _), v in by.items() if cc == c for r in v]
+        k, n = sum(r["resolved"] for r in rs), len(rs)
+        lo, hi = wilson(k, n)
+        st = [r for r in rs if r.get("agent_tests_at_base") is not None]
+        tok, sec = med([r["tokens"] for r in rs if r.get("tokens")]), med([r["secs"] for r in rs if r.get("secs")])
+        lines.append(f"| {c} | {n} | {k}/{n} | {lo:.0%}–{hi:.0%} | {sum(bool(r['pass_to_pass_broken']) for r in rs)} "
+                     f"| {sum(r['regression_test_ok'] for r in st)}/{len(st)} "
+                     f"| {sum(bool(stray_files(r)) for r in rs)} "
+                     f"| {med([code_lines(r)[0] for r in rs])} / {med([code_lines(r)[1] for r in rs])} "
+                     f"| {f'{tok:,}' if tok else '-'} | {f'{sec}s' if sec else '-'} |")
+    lines.append("\nStray files: files outside `explainableai/`, `tests/`, `docs/` and `*.md` that the "
+                 "agent left in the repo (scratch scripts, logs, backups).\n")
     for c in conds:
         tasks = sorted(t for cc, t in by if cc == c)
         n = sum(len(by[(c, t)]) for t in tasks)
@@ -326,7 +365,7 @@ def cmd_report(a):
             lines.append(f"- Agent's own new test fails on the unfixed code: {ok}/{len(st)} trials that touched tests")
         broke = sum(bool(r["pass_to_pass_broken"]) for r in allr)
         lines.append(f"- Trials that broke a previously passing test: {broke}/{n}")
-        lines.append("\n| task | source | resolved | broke other tests | regression test fails at base | mean lines changed | files |")
+        lines.append("\n| task | source | resolved | broke other tests | regression test fails at base | mean lines (code / tests) | files |")
         lines.append("|---|---|---|---|---|---|---|")
         for t in tasks:
             rs = by[(c, t)]
@@ -335,7 +374,7 @@ def cmd_report(a):
             lines.append(f"| {t} | {src} | {sum(r['resolved'] for r in rs)}/{len(rs)} | "
                          f"{sum(bool(r['pass_to_pass_broken']) for r in rs)} | "
                          f"{sum(bool(r.get('regression_test_ok')) for r in rs)}/{len(rs)} | "
-                         f"{sum(r['patch_lines'] for r in rs)/len(rs):.0f} | {', '.join(files)} |")
+                         f"{sum(code_lines(r)[0] for r in rs)/len(rs):.0f} / {sum(code_lines(r)[1] for r in rs)/len(rs):.0f} | {', '.join(files)} |")
         lines.append("")
     text = "\n".join(lines)
     if a.out:

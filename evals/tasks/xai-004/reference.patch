@@ -1,0 +1,51 @@
+diff --git a/explainableai/core.py b/explainableai/core.py
+index 78a1358..9b3d631 100644
+--- a/explainableai/core.py
++++ b/explainableai/core.py
+@@ -83,8 +83,15 @@ class XAIWrapper:
+         logger.debug("Comparing the models...")
+         try:
+             results = {}
++            if not self.is_classifier:
++                scoring = 'r2'
++            elif len(np.unique(self.y)) > 2:
++                scoring = 'roc_auc_ovr'  # plain 'roc_auc' only supports binary targets
++            else:
++                scoring = 'roc_auc'
+             for name, model in self.models.items():
+-                cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring='roc_auc' if self.is_classifier else 'r2')
++                # error_score='raise': a failing fold must not turn into a silent NaN score
++                cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring=scoring, error_score='raise')
+                 model.fit(self.X, self.y)
+                 test_score = model.score(self.X, self.y)
+                 results[name] = {
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..0cbb08e 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -139,6 +139,25 @@ def test_model_comparison(sample_data, sample_models):
+         assert isinstance(scores["test_score"], (float, np.floating))
+ 
+ 
++def test_fit_multiclass_gives_real_cv_scores_and_picks_best():
++    X, y = make_classification(n_samples=300, n_features=N_FEATURES, n_informative=5,
++                               n_classes=3, random_state=42)
++    X = pd.DataFrame(X, columns=[f"feature_{i}" for i in range(N_FEATURES)])
++    y = pd.Series(y, name="target")
++    models = {
++        # A constant-ish model first, so "first model wins" would pick the wrong one.
++        "Weak Forest": RandomForestClassifier(n_estimators=1, max_depth=1, random_state=0),
++        "Random Forest": RandomForestClassifier(n_estimators=50, random_state=42),
++    }
++    xai = XAIWrapper()
++    xai.fit(models, X, y)
++    scores = {name: r["cv_score"] for name, r in xai.model_comparison_results.items()}
++    assert all(np.isfinite(s) for s in scores.values()), scores
++    best = max(scores, key=scores.get)
++    assert best == "Random Forest", scores
++    assert xai.model is models[best]
++
++
+ @pytest.mark.parametrize("invalid_input", [
+     {},
+     {"invalid_feature": 1},

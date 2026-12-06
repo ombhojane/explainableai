@@ -1,0 +1,7 @@
+{
+  "title": "Regression: analyze() returns NaN cross-validation scores",
+  "source": "real: found while mapping hidden failures (cross_validate hard-codes accuracy)",
+  "issue": "With a regressor, `analyze()` returns `results[\"cv_scores\"] == (nan, nan)`.\nModel comparison during `fit` uses R\u00b2 for regressors, but the cross-validation step in\n`analyze()` always uses accuracy, which doesn't apply to continuous targets.\n\n```python\nX, y = make_regression(200, 5, random_state=0)\nxai = XAIWrapper()\nxai.fit(RandomForestRegressor(random_state=0), pd.DataFrame(X), pd.Series(y))\nxai.analyze()[\"cv_scores\"]   # (nan, nan)\n```\n\n## Requirements\n- For regressors, `cv_scores` is (mean, std) of 5-fold R\u00b2, the same metric model comparison uses.\n- Classifiers keep using accuracy.\n",
+  "id": "xai-005",
+  "base_commit": "25686ec"
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Model comparison gives NaN CV scores for multiclass targets",
+  "source": "real: found by the README smoke run (iris is the README dataset)",
+  "issue": "With the iris dataset (3 classes), `fit` \"works\" but every model gets\n`cv_score: nan` in `xai.model_comparison_results`, so picking the best model is\nmeaningless: it just takes whichever model came first.\n\n```python\nX, y = load_iris(return_X_y=True, as_frame=True)\nxai = XAIWrapper()\nxai.fit({\"rf\": RandomForestClassifier(), \"et\": ExtraTreesClassifier()}, X, y)\nxai.model_comparison_results   # {'rf': {'cv_score': nan, ...}, 'et': {'cv_score': nan, ...}}\n```\n\nExpected: real, comparable CV scores for multiclass problems too, and the best model is\nthe one with the highest CV score. Binary classification and regression should keep working.\n",
+  "id": "xai-004",
+  "base_commit": "25686ec"
+}

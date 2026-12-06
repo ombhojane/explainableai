@@ -1,0 +1,7 @@
+{
+  "title": "generate_report() blocks waiting for keyboard input",
+  "source": "real: found by the README smoke run (input() in library code)",
+  "issue": "`generate_report()` asks \"Do you want all sections in the xai_report? (y/n)\" with\n`input()`. In a script, a notebook job or CI there is no one to answer, so it hangs or\ncrashes (`EOFError` / pytest's \"reading from stdin while output is captured\").\n\n## Requirements\n- `generate_report` never calls `input()`.\n- New keyword argument: `generate_report(filename=\"xai_report.pdf\", sections=None)`.\n  `sections=None` includes every section. Otherwise it is a list of section names from\n  `model_comparison`, `model_performance`, `feature_importance`, `visualization`,\n  `llm_explanation`, and only those are included.\n- An unknown section name raises `ValueError`.\n- It works without a `GOOGLE_API_KEY` (the LLM explanation is then `None`).\n",
+  "id": "xai-003",
+  "base_commit": "25686ec"
+}

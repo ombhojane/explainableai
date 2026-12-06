@@ -1,0 +1,7 @@
+{
+  "title": "fit() returns None instead of raising; analyze() before fit gives a confusing error",
+  "source": "real: GitHub issue #100 (errors swallowed)",
+  "issue": "When something goes wrong inside `fit`, it logs an error and returns `None`, so my\nscript carries on and fails much later with an unrelated message. Example: X has 200 rows\nbut y has 10.\n\n```python\nret = XAIWrapper().fit(model, X, y[:10])   # logs an error, returns None\n```\n\nAlso, calling `analyze()` before `fit()` fails deep inside scikit-learn with\n`The 'estimator' parameter of permutation_importance must be an object implementing 'fit'`.\n\n## Requirements\n- `fit` raises when fitting fails (for mismatched X and y lengths that is a `ValueError`).\n  It must not log-and-return-None.\n- On success `fit` still returns the wrapper itself.\n- `analyze()` on an unfitted wrapper raises `ValueError` with a message that says to call `fit()` first.\n",
+  "id": "xai-002",
+  "base_commit": "25686ec"
+}

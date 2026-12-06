@@ -1,0 +1,155 @@
+diff --git a/explainableai/feature_analysis.py b/explainableai/feature_analysis.py
+index ee8bd4b..8ed3c90 100644
+--- a/explainableai/feature_analysis.py
++++ b/explainableai/feature_analysis.py
+@@ -4,24 +4,42 @@ import pandas as pd
+ import matplotlib.pyplot as plt
+ import numpy as np
+ import logging
++from .exceptions import ExplainableAIError
++
++try:
++    from shap.utils._exceptions import InvalidModelError
++except ImportError:  # older shap versions
++    InvalidModelError = Exception
+ 
+ logger=logging.getLogger(__name__)
+ logger.setLevel(logging.DEBUG)
++
++# Background rows for model-agnostic explainers. Keeps non-tree models fast.
++SHAP_BACKGROUND_SIZE = 100
++
++def compute_shap_values(model, X):
++    """Return SHAP values (one row per sample in X) for any fitted model.
++
++    Tree models use TreeExplainer. Other models use a model-agnostic explainer
++    on predict_proba (or predict) with a small background sample.
++    """
++    try:
++        explainer = shap.TreeExplainer(model)
++    except InvalidModelError:
++        predict = model.predict_proba if hasattr(model, "predict_proba") else model.predict
++        background = shap.sample(X, min(SHAP_BACKGROUND_SIZE, len(X)), random_state=0)
++        return shap.Explainer(predict, background)(X).values
++    return explainer.shap_values(X)
++
+ def calculate_shap_values(model, X, feature_names):
+     try:
+         # Convert X to a DataFrame if it's not already
+         logger.debug("Convert X to Dataframe...")
+         X = pd.DataFrame(X, columns=feature_names)
+         
+-        if hasattr(model, "predict_proba"):
+-            explainer = shap.TreeExplainer(model)
+-            shap_values = explainer.shap_values(X)
+-            
+-            if isinstance(shap_values, list):
+-                shap_values = shap_values[1]  # For binary classification, we take the positive class
+-        else:
+-            explainer = shap.KernelExplainer(model.predict, X)
+-            shap_values = explainer.shap_values(X)
++        shap_values = compute_shap_values(model, X)
++        if isinstance(shap_values, list):
++            shap_values = shap_values[1]  # For binary classification, we take the positive class
+ 
+         shap.summary_plot(shap_values, X, plot_type="bar", show=False)
+         plt.tight_layout()
+@@ -30,9 +48,6 @@ def calculate_shap_values(model, X, feature_names):
+         logger.info("Dataframe Created...")
+         return shap_values
+     except Exception as e:
+-        logger.error(f"Error calculating SHAP values: {e}")
+-        logger.error("Model type:", type(model))
+-        logger.error("X shape:", X.shape)
+-        logger.error("X dtype:", X.dtypes)
+-        logger.error("Feature names:", feature_names)
+-        return None
+\ No newline at end of file
++        logger.error(f"Error calculating SHAP values for {type(model).__name__} "
++                     f"(X shape: {np.shape(X)}, features: {feature_names}): {e}")
++        raise ExplainableAIError(f"Error calculating SHAP values: {e}") from e
+\ No newline at end of file
+diff --git a/explainableai/model_interpretability.py b/explainableai/model_interpretability.py
+index ada8b31..1644945 100644
+--- a/explainableai/model_interpretability.py
++++ b/explainableai/model_interpretability.py
+@@ -8,17 +8,13 @@ import io
+ import base64
+ from .logging_config import logger
+ from .exceptions import ExplainableAIError
++from .feature_analysis import compute_shap_values
+ 
+ def calculate_shap_values(model, X, feature_names):
+     logger.debug("Calculating SHAP values...")
+     try:
+         X_df = pd.DataFrame(X, columns=feature_names)
+-        if hasattr(model, 'predict_proba'):
+-            explainer = shap.TreeExplainer(model)
+-            shap_values = explainer.shap_values(X_df)
+-        else:
+-            explainer = shap.Explainer(model, X_df)
+-            shap_values = explainer(X_df)
++        shap_values = compute_shap_values(model, X_df)
+         logger.info("SHAP values calculated successfully.")
+         return shap_values
+     except Exception as e:
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..7d7b922 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -15,13 +15,13 @@ from sklearn.neural_network import MLPClassifier
+ from xgboost import XGBClassifier
+ 
+ from explainableai.core import XAIWrapper
++from explainableai.exceptions import ExplainableAIError
++from explainableai.feature_analysis import calculate_shap_values
+ 
+ N_FEATURES = 8
+ 
+ # Known bugs. strict=True: when a fix lands, the test passes, the xfail turns into a
+ # failure, and the fix must remove the marker.
+-SHAP_NON_TREE = pytest.mark.xfail(strict=True, reason="SHAP uses TreeExplainer for every model; "
+-                                  "analyze() crashes for non-tree models")
+ REPORT_PROMPTS = pytest.mark.xfail(strict=True, reason="generate_report() calls input()")
+ 
+ 
+@@ -77,9 +77,9 @@ def test_fit_selects_a_model(sample_data, sample_models):
+ 
+ @pytest.mark.parametrize("model_name", [
+     "Random Forest",
+-    pytest.param("Logistic Regression", marks=SHAP_NON_TREE),
++    "Logistic Regression",
+     "XGBoost",
+-    pytest.param("Neural Network", marks=SHAP_NON_TREE),
++    "Neural Network",
+ ])
+ def test_analyze_with_different_models(sample_data, sample_models, model_name):
+     X, y = sample_data
+@@ -89,6 +89,19 @@ def test_analyze_with_different_models(sample_data, sample_models, model_name):
+     for key in ["model_performance", "feature_importance", "shap_values", "cv_scores",
+                 "llm_explanation", "model_comparison"]:
+         assert key in results, key
++    assert results["shap_values"] is not None
++    assert len(results["shap_values"]) == len(X)
++
++
++def test_shap_error_is_raised_not_hidden_by_logging(caplog):
++    class Broken:
++        def predict(self, X):
++            raise RuntimeError("boom")
++
++    X = np.zeros((5, 2))
++    with caplog.at_level("ERROR"):
++        with pytest.raises(ExplainableAIError, match="boom"):
++            calculate_shap_values(Broken(), X, ["a", "b"])
+ 
+ 
+ def test_explain_prediction(fitted, sample_data):
+@@ -127,7 +140,6 @@ def test_cross_validation(fitted):
+     assert all(isinstance(s, (float, np.floating)) for s in results["cv_scores"])
+ 
+ 
+-@SHAP_NON_TREE
+ def test_model_comparison(sample_data, sample_models):
+     X, y = sample_data
+     xai = XAIWrapper()

@@ -1,0 +1,102 @@
+diff --git a/explainableai/core.py b/explainableai/core.py
+index 78a1358..e9f0ccb 100644
+--- a/explainableai/core.py
++++ b/explainableai/core.py
+@@ -386,40 +386,39 @@ class XAIWrapper:
+             
+     def predict(self, X):
+         logger.debug("Prediction...")
+-        try:
+-            if self.model is None:
+-                raise ValueError("Model has not been fitted. Please run fit() first.")
+-            
+-            X = self._preprocess_input(X)
+-            
+-            if self.is_classifier:
+-                prediction = self.model.predict(X)
+-                probabilities = self.model.predict_proba(X)
+-                if self.label_encoder:
+-                    prediction = self.label_encoder.inverse_transform(prediction)
+-                logger.info("Prediction Completed...")
+-                return prediction, probabilities
+-            else:
+-                prediction = self.model.predict(X)
+-                logger.info("Prediction Completed...")
+-                return prediction
+-        except Exception as e:
+-            logger.error(f"Error in prediction...{str(e)}")
++        if self.model is None:
++            raise ValueError("Model has not been fitted. Please run fit() first.")
++
++        X = self._preprocess_input(X)
++
++        if self.is_classifier:
++            prediction = self.model.predict(X)
++            probabilities = self.model.predict_proba(X)
++            if self.label_encoder:
++                prediction = self.label_encoder.inverse_transform(prediction)
++            logger.info("Prediction Completed...")
++            return prediction, probabilities
++        else:
++            prediction = self.model.predict(X)
++            logger.info("Prediction Completed...")
++            return prediction
+ 
+     def _preprocess_input(self, X):
+         # Ensure X is a DataFrame
+         logger.debug("Preproceesing input...")
+-        try:
+-            if not isinstance(X, pd.DataFrame):
+-                X = pd.DataFrame(X, columns=self.feature_names)
++        if not isinstance(X, pd.DataFrame):
++            X = pd.DataFrame(X, columns=self.feature_names)
+ 
+-            # Apply the same preprocessing as during training
+-            X = self.preprocessor.transform(X)
+-            logger.info("Preprocessing the data...")
++        expected_columns = self.numerical_columns.tolist() + self.categorical_columns.tolist()
++        missing = [col for col in expected_columns if col not in X.columns]
++        if missing:
++            raise ValueError(f"Input is missing feature columns: {missing}")
+ 
+-            return X
+-        except Exception as e:
+-            logger.error(f"Some error occur in preprocessing the inpur...{str(e)}")
++        # Apply the same preprocessing as during training
++        X = self.preprocessor.transform(X)
++        logger.info("Preprocessing the data...")
++
++        return X
+ 
+     def explain_prediction(self, input_data):
+         logger.debug("Explaining the prediction...")
+diff --git a/tests/test_xai_wrapper.py b/tests/test_xai_wrapper.py
+index a3272f4..4e0d831 100644
+--- a/tests/test_xai_wrapper.py
++++ b/tests/test_xai_wrapper.py
+@@ -145,5 +145,24 @@ def test_model_comparison(sample_data, sample_models):
+     {f"feature_{i}": "invalid" for i in range(N_FEATURES)},
+ ])
+ def test_explain_prediction_rejects_invalid_input(fitted, invalid_input):
+-    with pytest.raises(Exception):
++    with pytest.raises(ValueError):
+         fitted.explain_prediction(invalid_input)
++
++
++def test_predict_unfitted_raises():
++    X = pd.DataFrame(np.zeros((2, N_FEATURES)), columns=[f"feature_{i}" for i in range(N_FEATURES)])
++    with pytest.raises(ValueError, match=r"fit\(\)"):
++        XAIWrapper().predict(X)
++
++
++def test_predict_missing_columns_raises(fitted, sample_data):
++    X, _ = sample_data
++    with pytest.raises(ValueError, match="feature_0"):
++        fitted.predict(X.drop(columns=["feature_0"]))
++
++
++def test_predict_valid_input_returns_predictions_and_probabilities(fitted, sample_data):
++    X, _ = sample_data
++    predictions, probabilities = fitted.predict(X.head(5))
++    assert len(predictions) == 5
++    assert probabilities.shape == (5, 2)
