@@ -75,6 +75,19 @@ def test_fit_selects_a_model(sample_data, sample_models):
     assert hasattr(xai.model, "predict_proba")
 
 
+def test_fit_raises_on_mismatched_lengths(sample_data, sample_models):
+    X, y = sample_data
+    xai = XAIWrapper()
+    with pytest.raises(ValueError):
+        xai.fit(sample_models["Random Forest"], X, y[:10])
+    assert xai.model is None
+
+
+def test_analyze_before_fit_raises():
+    with pytest.raises(ValueError, match=r"fit\(\)"):
+        XAIWrapper().analyze()
+
+
 @pytest.mark.parametrize("model_name", [
     "Random Forest",
     pytest.param("Logistic Regression", marks=SHAP_NON_TREE),

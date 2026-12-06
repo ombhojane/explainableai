@@ -52,49 +52,42 @@ class XAIWrapper:
 
     def fit(self, models, X, y, feature_names=None):
         logger.debug("Fitting the model...")
-        try:
-            if isinstance(models, dict):
-                self.models = models
-            else:
-                self.models = {'Model': models}
-            self.X = X
-            self.y = y
-            self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
-            self.is_classifier = all(hasattr(model, "predict_proba") for model in self.models.values())
+        if isinstance(models, dict):
+            self.models = models
+        else:
+            self.models = {'Model': models}
+        self.X = X
+        self.y = y
+        self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
+        self.is_classifier = all(hasattr(model, "predict_proba") for model in self.models.values())
 
-            logger.info(f"{Fore.BLUE}Preprocessing data...{Style.RESET_ALL}")
-            self._preprocess_data()
+        logger.info(f"{Fore.BLUE}Preprocessing data...{Style.RESET_ALL}")
+        self._preprocess_data()
 
-            logger.info(f"{Fore.BLUE}Fitting models and analyzing...{Style.RESET_ALL}")
-            self.model_comparison_results = self._compare_models()
+        logger.info(f"{Fore.BLUE}Fitting models and analyzing...{Style.RESET_ALL}")
+        self.model_comparison_results = self._compare_models()
 
-            # Select the best model based on cv_score
-            best_model_name = max(self.model_comparison_results, key=lambda x: self.model_comparison_results[x]['cv_score'])
-            self.model = self.models[best_model_name]
-            self.model.fit(self.X, self.y)
-            
-            logger.info("Model fitting is complete...")
-            return self
-        except Exception as e:
-            logger.error(f"Some error occur while fitting the models...{str(e)}")
-    
-    
+        # Select the best model based on cv_score
+        best_model_name = max(self.model_comparison_results, key=lambda x: self.model_comparison_results[x]['cv_score'])
+        self.model = self.models[best_model_name]
+        self.model.fit(self.X, self.y)
+        
+        logger.info("Model fitting is complete...")
+        return self
+
     def _compare_models(self):
         logger.debug("Comparing the models...")
-        try:
-            results = {}
-            for name, model in self.models.items():
-                cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring='roc_auc' if self.is_classifier else 'r2')
-                model.fit(self.X, self.y)
-                test_score = model.score(self.X, self.y)
-                results[name] = {
-                    'cv_score': cv_scores.mean(),
-                    'test_score': test_score
-                }
-            logger.info("Comparing successfully...")
-            return results
-        except Exception as e:
-            logger.error(f"Some error occur while comparing models...{str(e)}")
+        results = {}
+        for name, model in self.models.items():
+            cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring='roc_auc' if self.is_classifier else 'r2')
+            model.fit(self.X, self.y)
+            test_score = model.score(self.X, self.y)
+            results[name] = {
+                'cv_score': cv_scores.mean(),
+                'test_score': test_score
+            }
+        logger.info("Comparing successfully...")
+        return results
 
     def _preprocess_data(self):
         # Identify categorical and numerical columns
@@ -196,6 +189,8 @@ class XAIWrapper:
 
 
     def analyze(self, batch_size=None, parallel=False, instance_index=0):
+        if self.model is None:
+            raise ValueError("The wrapper is not fitted yet. Call fit() before analyze().")
         logger.debug("Analysing...")
         results = {}
 
