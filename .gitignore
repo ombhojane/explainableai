@@ -5,3 +5,8 @@ dist
 *.pyc
 .DS_Store
 venv/
+# build and eval artifacts
+*.egg-info/
+__pycache__/
+evals/.cache/
+evals/results/*.raw
