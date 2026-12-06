@@ -16,13 +16,13 @@ from sklearn.neural_network import MLPClassifier
 from xgboost import XGBClassifier
 
 from explainableai.core import XAIWrapper
+from explainableai.exceptions import ExplainableAIError
+from explainableai.feature_analysis import calculate_shap_values
 
 N_FEATURES = 8
 
 # Known bugs. strict=True: when a fix lands, the test passes, the xfail turns into a
 # failure, and the fix must remove the marker.
-SHAP_NON_TREE = pytest.mark.xfail(strict=True, reason="SHAP uses TreeExplainer for every model; "
-                                  "analyze() crashes for non-tree models")
 REPORT_PROMPTS = pytest.mark.xfail(strict=True, reason="generate_report() calls input()")
 
 
@@ -91,9 +91,9 @@ def test_analyze_before_fit_raises():
 
 @pytest.mark.parametrize("model_name", [
     "Random Forest",
-    pytest.param("Logistic Regression", marks=SHAP_NON_TREE),
+    "Logistic Regression",
     "XGBoost",
-    pytest.param("Neural Network", marks=SHAP_NON_TREE),
+    "Neural Network",
 ])
 def test_analyze_with_different_models(sample_data, sample_models, model_name):
     X, y = sample_data
@@ -103,9 +103,19 @@ def test_analyze_with_different_models(sample_data, sample_models, model_name):
     for key in ["model_performance", "feature_importance", "shap_values", "cv_scores",
                 "llm_explanation", "model_comparison"]:
         assert key in results, key
-    # Check the outcome, not just that nothing crashed: SHAP errors used to be swallowed,
-    # so whether this test failed depended on pytest's logging settings.
     assert results["shap_values"] is not None
+    assert len(results["shap_values"]) == len(X)
+
+
+def test_shap_error_is_raised_not_hidden_by_logging(caplog):
+    class Broken:
+        def predict(self, X):
+            raise RuntimeError("boom")
+
+    X = np.zeros((5, 2))
+    with caplog.at_level("ERROR"):
+        with pytest.raises(ExplainableAIError, match="boom"):
+            calculate_shap_values(Broken(), X, ["a", "b"])
 
 
 def test_explain_prediction(fitted, sample_data):
@@ -177,7 +187,6 @@ def test_cross_validation_regressor_uses_r2():
     assert std_score == pytest.approx(expected.std())
 
 
-@SHAP_NON_TREE
 def test_model_comparison(sample_data, sample_models):
     X, y = sample_data
     xai = XAIWrapper()
