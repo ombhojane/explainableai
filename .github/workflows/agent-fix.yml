@@ -67,6 +67,7 @@ jobs:
       - name: Run the agent
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}   # optional repo variable; empty means the default below
           MPLBACKEND: Agg
           GOOGLE_API_KEY: ""
         run: |
@@ -98,8 +99,12 @@ jobs:
       - name: Save the patch
         id: patch
         run: |
+          # Only source, tests, docs and packaging. Agents leave logs, plots and backups
+          # behind (the eval saw it in 4 of 50 runs), and must never change workflows.
           git add -A
-          git diff --cached -- . ':(exclude).github' > "$RUNNER_TEMP/agent/agent.patch"
+          git diff --cached -- explainableai tests docs examples '*.md' setup.py requirements.txt \
+            ':(exclude).github' ':(exclude)*.png' ':(exclude)*.log' ':(exclude)*.bak' > "$RUNNER_TEMP/agent/agent.patch"
+          echo "Left out of the patch:"; git diff --cached --name-only | grep -vxF -f <(git diff --cached --name-only -- explainableai tests docs examples '*.md' setup.py requirements.txt ':(exclude).github' ':(exclude)*.png' ':(exclude)*.log' ':(exclude)*.bak') || true
           if [ -s "$RUNNER_TEMP/agent/agent.patch" ]; then echo "has_patch=true" >> "$GITHUB_OUTPUT"; else echo "has_patch=false" >> "$GITHUB_OUTPUT"; fi
           git diff --cached --stat
 
