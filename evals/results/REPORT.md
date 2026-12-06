@@ -2,6 +2,7 @@
 
 Run 6 Dec 2026. 10 tasks from real bugs (#99, #100, #146–#153), base commit `25686ec`, hidden
 tests per task, a fresh single-commit copy of the repo per trial. 50 trials in all.
+`python evals/run.py validate`: all 10 tasks fail at base and pass with their reference fix.
 
 ## What it says
 
