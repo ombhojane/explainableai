@@ -14,6 +14,7 @@ python -m pytest -q
 ```
 
 - Tests must pass with **no network and no `GOOGLE_API_KEY`**. The LLM summary is optional; code must work without it.
+- If process pools are blocked (sandboxes, some CI runners) and you see `[Errno 1] Operation not permitted`, set `JOBLIB_MULTIPROCESSING=0`.
 - Use `MPLBACKEND=Agg`. The library writes plots to the working directory, so tests run in a temp dir (see the autouse fixture in `tests/test_xai_wrapper.py`).
 - A full run takes about a minute. To run one test: `python -m pytest -q tests/test_xai_wrapper.py::test_fit_selects_a_model`.
 

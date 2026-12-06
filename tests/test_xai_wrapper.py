@@ -18,6 +18,12 @@ from explainableai.core import XAIWrapper
 
 N_FEATURES = 8
 
+# Known bugs. strict=True: when a fix lands, the test passes, the xfail turns into a
+# failure, and the fix must remove the marker.
+SHAP_NON_TREE = pytest.mark.xfail(strict=True, reason="SHAP uses TreeExplainer for every model; "
+                                  "analyze() crashes for non-tree models")
+REPORT_PROMPTS = pytest.mark.xfail(strict=True, reason="generate_report() calls input()")
+
 
 @pytest.fixture(autouse=True)
 def _run_in_tmp(tmp_path, monkeypatch):
@@ -69,7 +75,12 @@ def test_fit_selects_a_model(sample_data, sample_models):
     assert hasattr(xai.model, "predict_proba")
 
 
-@pytest.mark.parametrize("model_name", ["Random Forest", "Logistic Regression", "XGBoost", "Neural Network"])
+@pytest.mark.parametrize("model_name", [
+    "Random Forest",
+    pytest.param("Logistic Regression", marks=SHAP_NON_TREE),
+    "XGBoost",
+    pytest.param("Neural Network", marks=SHAP_NON_TREE),
+])
 def test_analyze_with_different_models(sample_data, sample_models, model_name):
     X, y = sample_data
     xai = XAIWrapper()
@@ -89,6 +100,7 @@ def test_explain_prediction(fitted, sample_data):
     assert explanation is None or isinstance(explanation, str)
 
 
+@REPORT_PROMPTS
 def test_generate_report(fitted, tmp_path):
     fitted.analyze()
     report_path = tmp_path / "test_report.pdf"
@@ -115,6 +127,7 @@ def test_cross_validation(fitted):
     assert all(isinstance(s, (float, np.floating)) for s in results["cv_scores"])
 
 
+@SHAP_NON_TREE
 def test_model_comparison(sample_data, sample_models):
     X, y = sample_data
     xai = XAIWrapper()

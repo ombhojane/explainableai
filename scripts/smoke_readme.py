@@ -9,6 +9,7 @@ import argparse
 import io
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -19,18 +20,31 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 warnings.filterwarnings("ignore")
 
 steps = []
+STEP_TIMEOUT = int(os.environ.get("SMOKE_STEP_TIMEOUT", "300"))
+
+
+class StepTimeout(Exception):
+    pass
+
+
+def _alarm(signum, frame):
+    raise StepTimeout(f"step took longer than {STEP_TIMEOUT}s (hung?)")
 
 
 def step(name):
     def wrap(fn):
         t0 = time.time()
         rec = {"step": name}
+        signal.signal(signal.SIGALRM, _alarm)
+        signal.alarm(STEP_TIMEOUT)
         try:
             detail = fn()
             rec.update(ok=True, detail=detail)
         except BaseException as e:  # noqa: BLE001 - we want SystemExit/EOFError too
             rec.update(ok=False, error=f"{type(e).__name__}: {e}"[:400],
                        where=traceback.format_exc().strip().splitlines()[-3:])
+        finally:
+            signal.alarm(0)
         rec["secs"] = round(time.time() - t0, 2)
         steps.append(rec)
         return rec["ok"]
@@ -78,13 +92,18 @@ def main():
         ctx["results"] = res
         return sorted(res)
 
-    @step("results['llm_explanation'] is text (README)")
+    @step("results['llm_explanation'] present; None without a key")
     def _():
         res = ctx.get("results")
         if res is None:
             raise AssertionError("no results from the previous step")
-        exp = res.get("llm_explanation")
-        if not isinstance(exp, str) or not exp.strip():
+        if "llm_explanation" not in res:
+            raise AssertionError("no llm_explanation key")
+        exp = res["llm_explanation"]
+        if os.environ.get("GOOGLE_API_KEY"):
+            if not isinstance(exp, str) or not exp.strip():
+                raise AssertionError(f"llm_explanation is {exp!r:.80}")
+        elif exp is not None and not isinstance(exp, str):
             raise AssertionError(f"llm_explanation is {exp!r:.80}")
 
     @step("generate_report (README, no terminal)")

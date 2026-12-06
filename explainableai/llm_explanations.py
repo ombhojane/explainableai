@@ -13,8 +13,14 @@ load_dotenv()
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 def initialize_gemini():
     logger.debug("Initializing gemini...")
+    api_key = os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        # The LLM summary is optional. Without a key, skip it instead of
+        # calling the API, which retries forever and hangs analyze().
+        logger.info("GOOGLE_API_KEY is not set; LLM explanations are off.")
+        return None
     try:
-        genai.configure(api_key=GOOGLE_API_KEY)
+        genai.configure(api_key=api_key)
         generation_config = {
             "temperature": 0.7,
             "top_p": 0.95,
@@ -34,6 +40,8 @@ def initialize_gemini():
 
 def get_llm_explanation(model, results):
     logger.debug("Generate content...")
+    if model is None:
+        return None
     try:
         prompt = f"""
         As an AI expert, please provide a clear and concise explanation of the following machine learning model results for a non-technical audience:
@@ -80,6 +88,8 @@ def get_llm_explanation(model, results):
 
 def get_prediction_explanation(model, input_data, prediction, probabilities, feature_importance):
     logger.debug("Predicting....")
+    if model is None:
+        return None
     try:
         if feature_importance:
             top_features = dict(sorted(feature_importance.items(), key=lambda x: abs(x[1]), reverse=True)[:5])

@@ -32,7 +32,6 @@ from sklearn.model_selection import cross_val_score
 from .model_interpretability import interpret_model
 from .logging_config import logger
 
-import dask.dataframe as dd
 
 logger=logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -137,6 +136,7 @@ class XAIWrapper:
             self.label_encoder = LabelEncoder()
             self.y = self.label_encoder.fit_transform(self.y)
     def _preprocess_data_dask(self, X, y):
+        import dask.dataframe as dd  # optional, heavy; only needed here
         # Convert pandas DataFrames to Dask DataFrames
         X = dd.from_pandas(X, npartitions=4)  # Adjust npartitions based on your dataset size
         y = dd.from_pandas(y, npartitions=4)

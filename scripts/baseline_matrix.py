@@ -25,7 +25,12 @@ REPO = Path(__file__).resolve().parents[1]
 
 def sh(cmd, cwd=None, env=None, timeout=1800):
     t0 = time.time()
-    p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"") + (e.stderr or b"")
+        out = out.decode(errors="replace") if isinstance(out, bytes) else out
+        return 124, out + f"\nTIMEOUT after {timeout}s", round(time.time() - t0, 1)
     return p.returncode, p.stdout + p.stderr, round(time.time() - t0, 1)
 
 
@@ -61,7 +66,8 @@ def run_one(py, source, out_dir, env):
 
     if source == "head":
         code, log, secs = sh([pyexe, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                              "-o", "log_cli=true", "--log-cli-level=ERROR", "tests"],
+                              "-o", "log_cli=true", "--log-cli-level=ERROR",
+                              "-o", "faulthandler_timeout=300", "tests"],
                              cwd=str(REPO), env=run_env, timeout=1800)
         (out_dir / f"{tag}.pytest.log").write_text(log)
         m = re.search(r"(\d+) passed", log)
