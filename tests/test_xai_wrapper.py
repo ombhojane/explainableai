@@ -21,11 +21,6 @@ from explainableai.feature_analysis import calculate_shap_values
 
 N_FEATURES = 8
 
-# Known bugs. strict=True: when a fix lands, the test passes, the xfail turns into a
-# failure, and the fix must remove the marker.
-REPORT_PROMPTS = pytest.mark.xfail(strict=True, reason="generate_report() calls input()")
-
-
 @pytest.fixture(autouse=True)
 def _run_in_tmp(tmp_path, monkeypatch):
     # The library writes its plots to the working directory.
@@ -127,8 +122,14 @@ def test_explain_prediction(fitted, sample_data):
     assert explanation is None or isinstance(explanation, str)
 
 
-@REPORT_PROMPTS
-def test_generate_report(fitted, tmp_path):
+@pytest.fixture
+def no_input(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("library code called input()")
+    monkeypatch.setattr("builtins.input", fail)
+
+
+def test_generate_report(fitted, tmp_path, no_input):
     fitted.analyze()
     report_path = tmp_path / "test_report.pdf"
     fitted.generate_report(filename=str(report_path))
@@ -154,6 +155,41 @@ def test_fit_keeps_bool_columns(sample_data, sample_models):
     xai.fit({"Random Forest": sample_models["Random Forest"]}, X, y)
     assert "flag" in xai.feature_names
     assert xai.X.shape[1] == X.shape[1]
+
+
+def test_generate_report_without_api_key(sample_data, tmp_path, no_input, monkeypatch):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    X, y = sample_data
+    xai = XAIWrapper()
+    xai.fit({"Random Forest": RandomForestClassifier(n_estimators=10, random_state=42)}, X, y)
+    results = xai.analyze()
+    assert results["llm_explanation"] is None
+    report_path = tmp_path / "no_key.pdf"
+    xai.generate_report(filename=str(report_path), sections=["llm_explanation"])
+    assert report_path.exists()
+    assert os.path.getsize(report_path) > 0
+
+
+def test_generate_report_selected_sections(fitted, tmp_path, no_input, monkeypatch):
+    fitted.analyze()
+    called = []
+    for name in ["model_comparison", "model_performance", "feature_importance",
+                 "visualization", "llm_explanation"]:
+        monkeypatch.setattr(fitted, f"_generate_{name}",
+                            lambda report, name=name: called.append(name))
+    report_path = tmp_path / "subset.pdf"
+    fitted.generate_report(filename=str(report_path),
+                           sections=["feature_importance", "model_comparison"])
+    assert sorted(called) == ["feature_importance", "model_comparison"]
+    assert report_path.exists()
+
+
+def test_generate_report_rejects_unknown_section(fitted, tmp_path, no_input):
+    fitted.analyze()
+    report_path = tmp_path / "bad.pdf"
+    with pytest.raises(ValueError, match="no_such_section"):
+        fitted.generate_report(filename=str(report_path), sections=["no_such_section"])
+    assert not report_path.exists()
 
 
 def test_perform_eda(sample_data):

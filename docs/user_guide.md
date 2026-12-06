@@ -131,7 +131,7 @@ xai.fit(model, X_train, y_train)
 - `analyze()`
 - `predict(X)`
 - `explain_prediction(input_data)`
-- `generate_report(filename='xai_report.pdf')`
+- `generate_report(filename='xai_report.pdf', sections=None)`
 - `perform_eda(df)`
 
 #### Attributes

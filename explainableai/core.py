@@ -325,14 +325,17 @@ class XAIWrapper:
         
         return aggregated_result
 
-    def generate_report(self, filename='xai_report.pdf'):
+    def generate_report(self, filename='xai_report.pdf', sections=None):
+        """Write a PDF report of the last analyze() run.
+
+        sections: None for every section, or a list of section names from
+        'model_comparison', 'model_performance', 'feature_importance',
+        'visualization', 'llm_explanation'.
+        """
         if self.results is None:
             raise ValueError("No analysis results available. Please run analyze() first.")
 
-        report = ReportGenerator(filename)
-        report.add_heading("Explainable AI Report")
-
-        sections = {
+        available = {
             'model_comparison': self._generate_model_comparison,
             'model_performance': self._generate_model_performance,
             'feature_importance': self._generate_feature_importance,
@@ -340,13 +343,20 @@ class XAIWrapper:
             'llm_explanation': self._generate_llm_explanation
         }
 
-        if input("Do you want all sections in the xai_report? (y/n) ").lower() in ['y', 'yes']:
-            for section_func in sections.values():
+        if sections is None:
+            sections = list(available)
+        elif isinstance(sections, str):
+            sections = [sections]
+        unknown = [name for name in sections if name not in available]
+        if unknown:
+            raise ValueError(f"Unknown report section(s): {unknown}. "
+                             f"Choose from {list(available)}.")
+
+        report = ReportGenerator(filename)
+        report.add_heading("Explainable AI Report")
+        for name, section_func in available.items():
+            if name in sections:
                 section_func(report)
-        else:
-            for section, section_func in sections.items():
-                if input(f"Do you want {section} in xai_report? (y/n) ").lower() in ['y', 'yes']:
-                    section_func(report)
         self._generate_shap_lime_visualizations(report)
 
         report.generate()
@@ -395,7 +405,11 @@ class XAIWrapper:
 
     def _generate_llm_explanation(self, report):
         report.add_heading("LLM Explanation", level=2)
-        report.add_llm_explanation(self.results['llm_explanation'])
+        explanation = self.results.get('llm_explanation')
+        if explanation is None:
+            report.add_paragraph("No LLM explanation available.")
+        else:
+            report.add_llm_explanation(explanation)
         
             
     def predict(self, X):
