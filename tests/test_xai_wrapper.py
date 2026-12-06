@@ -164,3 +164,24 @@ def test_model_comparison(sample_data, sample_models):
 def test_explain_prediction_rejects_invalid_input(fitted, invalid_input):
     with pytest.raises(Exception):
         fitted.explain_prediction(invalid_input)
+
+
+def test_fit_and_predict_with_numpy_arrays():
+    X, y = make_classification(n_samples=200, n_features=6, random_state=0)
+    xai = XAIWrapper()
+    ret = xai.fit(RandomForestClassifier(n_estimators=10, random_state=0), X, y)
+    assert ret is xai
+    assert xai.feature_names == [f"feature_{i}" for i in range(6)]
+    prediction, probabilities = xai.predict(X[:5])
+    assert prediction.shape == (5,)
+    assert probabilities.shape == (5, 2)
+
+
+def test_fit_with_numpy_array_uses_given_feature_names():
+    X, y = make_classification(n_samples=200, n_features=6, random_state=0)
+    names = list("abcdef")
+    xai = XAIWrapper()
+    xai.fit(RandomForestClassifier(n_estimators=10, random_state=0), X, y, feature_names=names)
+    assert xai.feature_names == names
+    prediction, _ = xai.predict(X[:3])
+    assert prediction.shape == (3,)

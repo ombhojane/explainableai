@@ -56,6 +56,15 @@ class XAIWrapper:
             self.models = models
         else:
             self.models = {'Model': models}
+        if not isinstance(X, pd.DataFrame):
+            X = np.asarray(X)
+            if X.ndim != 2:
+                raise ValueError(f"X must be 2-dimensional, got shape {X.shape}")
+            if feature_names is None:
+                feature_names = [f"feature_{i}" for i in range(X.shape[1])]
+            elif len(feature_names) != X.shape[1]:
+                raise ValueError(f"feature_names has {len(feature_names)} names but X has {X.shape[1]} columns")
+            X = pd.DataFrame(X, columns=list(feature_names))
         self.X = X
         self.y = y
         self.feature_names = feature_names if feature_names is not None else X.columns.tolist()
@@ -71,7 +80,7 @@ class XAIWrapper:
         best_model_name = max(self.model_comparison_results, key=lambda x: self.model_comparison_results[x]['cv_score'])
         self.model = self.models[best_model_name]
         self.model.fit(self.X, self.y)
-        
+
         logger.info("Model fitting is complete...")
         return self
 
@@ -406,7 +415,7 @@ class XAIWrapper:
         logger.debug("Preproceesing input...")
         try:
             if not isinstance(X, pd.DataFrame):
-                X = pd.DataFrame(X, columns=self.feature_names)
+                X = pd.DataFrame(X, columns=self.preprocessor.feature_names_in_)
 
             # Apply the same preprocessing as during training
             X = self.preprocessor.transform(X)
