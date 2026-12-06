@@ -101,7 +101,7 @@ class XAIWrapper:
     def _preprocess_data(self):
         # Identify categorical and numerical columns
         self.categorical_columns = self.X.select_dtypes(include=['object', 'category']).columns
-        self.numerical_columns = self.X.select_dtypes(include=['int64', 'float64']).columns
+        self.numerical_columns = self.X.select_dtypes(include=['number', 'bool']).columns
 
         # Create preprocessing steps
         logger.debug("Creating Preprocessing Steps...")
@@ -145,7 +145,7 @@ class XAIWrapper:
 
         # Identify categorical and numerical columns
         self.categorical_columns = X.select_dtypes(include=['object', 'category']).columns
-        self.numerical_columns = X.select_dtypes(include=['int64', 'float64']).columns
+        self.numerical_columns = X.select_dtypes(include=['number', 'bool']).columns
 
         # Create preprocessing steps
         numeric_transformer = Pipeline(steps=[

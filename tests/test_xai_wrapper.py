@@ -125,6 +125,26 @@ def test_generate_report(fitted, tmp_path):
     assert os.path.getsize(report_path) > 0
 
 
+@pytest.mark.parametrize("dtype", ["float32", "int32", "int16", "uint8", "float64", "int64"])
+def test_fit_keeps_numeric_columns_of_any_width(sample_data, sample_models, dtype):
+    X, y = sample_data
+    X = ((X - X.min()) * 10).round().astype(dtype)  # non-negative so uint8 fits
+    xai = XAIWrapper()
+    xai.fit({"Random Forest": sample_models["Random Forest"]}, X, y)
+    assert xai.feature_names == list(X.columns)
+    assert xai.X.shape[1] == X.shape[1]
+
+
+def test_fit_keeps_bool_columns(sample_data, sample_models):
+    X, y = sample_data
+    X = X.copy()
+    X["flag"] = X["feature_0"] > 0
+    xai = XAIWrapper()
+    xai.fit({"Random Forest": sample_models["Random Forest"]}, X, y)
+    assert "flag" in xai.feature_names
+    assert xai.X.shape[1] == X.shape[1]
+
+
 def test_perform_eda(sample_data):
     X, y = sample_data
     XAIWrapper.perform_eda(pd.concat([X, y], axis=1))
