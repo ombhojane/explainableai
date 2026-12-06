@@ -176,6 +176,25 @@ def test_model_comparison(sample_data, sample_models):
         assert isinstance(scores["test_score"], (float, np.floating))
 
 
+def test_fit_multiclass_gives_real_cv_scores_and_picks_best():
+    X, y = make_classification(n_samples=300, n_features=N_FEATURES, n_informative=5,
+                               n_classes=3, random_state=42)
+    X = pd.DataFrame(X, columns=[f"feature_{i}" for i in range(N_FEATURES)])
+    y = pd.Series(y, name="target")
+    models = {
+        # A constant-ish model first, so "first model wins" would pick the wrong one.
+        "Weak Forest": RandomForestClassifier(n_estimators=1, max_depth=1, random_state=0),
+        "Random Forest": RandomForestClassifier(n_estimators=50, random_state=42),
+    }
+    xai = XAIWrapper()
+    xai.fit(models, X, y)
+    scores = {name: r["cv_score"] for name, r in xai.model_comparison_results.items()}
+    assert all(np.isfinite(s) for s in scores.values()), scores
+    best = max(scores, key=scores.get)
+    assert best == "Random Forest", scores
+    assert xai.model is models[best]
+
+
 @pytest.mark.parametrize("invalid_input", [
     {},
     {"invalid_feature": 1},

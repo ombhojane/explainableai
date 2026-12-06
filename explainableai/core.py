@@ -87,8 +87,15 @@ class XAIWrapper:
     def _compare_models(self):
         logger.debug("Comparing the models...")
         results = {}
+        if not self.is_classifier:
+            scoring = 'r2'
+        elif len(np.unique(self.y)) > 2:
+            scoring = 'roc_auc_ovr'  # plain 'roc_auc' only supports binary targets
+        else:
+            scoring = 'roc_auc'
         for name, model in self.models.items():
-            cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring='roc_auc' if self.is_classifier else 'r2')
+            # error_score='raise': a failing fold must not turn into a silent NaN score
+            cv_scores = cross_val_score(model, self.X, self.y, cv=5, scoring=scoring, error_score='raise')
             model.fit(self.X, self.y)
             test_score = model.score(self.X, self.y)
             results[name] = {
