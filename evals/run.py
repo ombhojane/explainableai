@@ -161,8 +161,9 @@ def agent_tests_fail_at_base(task, ws: Path, files):
 
 
 def grade(task, ws: Path):
-    diff = subprocess.run(["git", "diff", "--stat", "HEAD"], cwd=ws, capture_output=True, text=True).stdout
+    shutil.rmtree(ws / "tests" / "_hidden", ignore_errors=True)  # left over from an earlier grade
     subprocess.run(["git", "add", "-A"], cwd=ws, capture_output=True)
+    diff = subprocess.run(["git", "diff", "--cached", "--stat", "HEAD"], cwd=ws, capture_output=True, text=True).stdout
     patch = subprocess.run(["git", "diff", "--cached", "HEAD"], cwd=ws, capture_output=True, text=True).stdout
     files = subprocess.run(["git", "diff", "--cached", "--name-only", "HEAD"], cwd=ws,
                            capture_output=True, text=True).stdout.split()
@@ -173,6 +174,8 @@ def grade(task, ws: Path):
     broke = sorted(t for t in p2p_expected if t not in vis["passed"])
     f2p_ok = f2p["exit"] == 0 and not f2p["failed"] and bool(f2p["passed"])
     sting = agent_tests_fail_at_base(task, ws, files)
+    shutil.rmtree(ws / "tests" / "_hidden", ignore_errors=True)  # leave the workspace as the agent left it
+    subprocess.run(["git", "reset", "-q"], cwd=ws, capture_output=True)
     return {
         "agent_tests_at_base": sting,
         "regression_test_ok": bool(sting and sting["failing_at_base"] > 0),
