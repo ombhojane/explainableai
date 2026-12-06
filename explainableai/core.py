@@ -400,40 +400,39 @@ class XAIWrapper:
             
     def predict(self, X):
         logger.debug("Prediction...")
-        try:
-            if self.model is None:
-                raise ValueError("Model has not been fitted. Please run fit() first.")
-            
-            X = self._preprocess_input(X)
-            
-            if self.is_classifier:
-                prediction = self.model.predict(X)
-                probabilities = self.model.predict_proba(X)
-                if self.label_encoder:
-                    prediction = self.label_encoder.inverse_transform(prediction)
-                logger.info("Prediction Completed...")
-                return prediction, probabilities
-            else:
-                prediction = self.model.predict(X)
-                logger.info("Prediction Completed...")
-                return prediction
-        except Exception as e:
-            logger.error(f"Error in prediction...{str(e)}")
+        if self.model is None:
+            raise ValueError("Model has not been fitted. Please run fit() first.")
+
+        X = self._preprocess_input(X)
+
+        if self.is_classifier:
+            prediction = self.model.predict(X)
+            probabilities = self.model.predict_proba(X)
+            if self.label_encoder:
+                prediction = self.label_encoder.inverse_transform(prediction)
+            logger.info("Prediction Completed...")
+            return prediction, probabilities
+        else:
+            prediction = self.model.predict(X)
+            logger.info("Prediction Completed...")
+            return prediction
 
     def _preprocess_input(self, X):
         # Ensure X is a DataFrame
         logger.debug("Preproceesing input...")
-        try:
-            if not isinstance(X, pd.DataFrame):
-                X = pd.DataFrame(X, columns=self.preprocessor.feature_names_in_)
+        if not isinstance(X, pd.DataFrame):
+            X = pd.DataFrame(X, columns=self.preprocessor.feature_names_in_)
 
-            # Apply the same preprocessing as during training
-            X = self.preprocessor.transform(X)
-            logger.info("Preprocessing the data...")
+        expected_columns = self.numerical_columns.tolist() + self.categorical_columns.tolist()
+        missing = [col for col in expected_columns if col not in X.columns]
+        if missing:
+            raise ValueError(f"Input is missing feature columns: {missing}")
 
-            return X
-        except Exception as e:
-            logger.error(f"Some error occur in preprocessing the inpur...{str(e)}")
+        # Apply the same preprocessing as during training
+        X = self.preprocessor.transform(X)
+        logger.info("Preprocessing the data...")
+
+        return X
 
     def explain_prediction(self, input_data):
         logger.debug("Explaining the prediction...")

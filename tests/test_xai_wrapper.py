@@ -215,7 +215,7 @@ def test_fit_multiclass_gives_real_cv_scores_and_picks_best():
     {f"feature_{i}": "invalid" for i in range(N_FEATURES)},
 ])
 def test_explain_prediction_rejects_invalid_input(fitted, invalid_input):
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         fitted.explain_prediction(invalid_input)
 
 
@@ -238,3 +238,22 @@ def test_fit_with_numpy_array_uses_given_feature_names():
     assert xai.feature_names == names
     prediction, _ = xai.predict(X[:3])
     assert prediction.shape == (3,)
+
+
+def test_predict_unfitted_raises():
+    X = pd.DataFrame(np.zeros((2, N_FEATURES)), columns=[f"feature_{i}" for i in range(N_FEATURES)])
+    with pytest.raises(ValueError, match=r"fit\(\)"):
+        XAIWrapper().predict(X)
+
+
+def test_predict_missing_columns_raises(fitted, sample_data):
+    X, _ = sample_data
+    with pytest.raises(ValueError, match="feature_0"):
+        fitted.predict(X.drop(columns=["feature_0"]))
+
+
+def test_predict_valid_input_returns_predictions_and_probabilities(fitted, sample_data):
+    X, _ = sample_data
+    predictions, probabilities = fitted.predict(X.head(5))
+    assert len(predictions) == 5
+    assert probabilities.shape == (5, 2)
