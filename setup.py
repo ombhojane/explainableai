@@ -27,6 +27,8 @@ setup(
         'colorama',
         'dask',
         'xgboost',
+        # The newest shap that supports 3.10 can't read xgboost>=3.1 models.
+        'xgboost<3.1; python_version < "3.11"',
     ],
         extras_require={
         'dev': [
