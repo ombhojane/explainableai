@@ -1,0 +1,63 @@
+# Run the agent eval: every task in evals/tasks, N trials, graded by hidden tests.
+# Run it by hand before changing AGENTS.md, the agent prompt, the model or the tools,
+# and compare the report with the last one in evals/results/. Costs money, so it
+# never runs on its own.
+name: Agent eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: "Trials per task"
+        default: "3"
+      model:
+        description: "Model id"
+        default: "claude-opus-5-5"
+      tasks:
+        description: "Task ids, space separated (empty = all)"
+        default: ""
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tasks name their base commit
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install test dependencies (the package itself is not installed; each workspace is imported from its own tree)
+        run: python -m pip install -r requirements.txt pytest pytest-timeout
+
+      - name: Install the agent
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRIALS: ${{ inputs.trials }}
+          MODEL: ${{ inputs.model }}
+          TASKS: ${{ inputs.tasks }}
+          EVAL_SCRATCH: ${{ runner.temp }}/eval
+        run: |
+          git config --global user.name eval && git config --global user.email eval@local
+          # TASKS is a space separated list of ids; word splitting is intended.
+          # shellcheck disable=SC2086
+          python evals/run.py run $TASKS --agent claude --model "$MODEL" --trials "$TRIALS" \
+            --condition "ci-$MODEL" --scratch "$EVAL_SCRATCH" --results evals/results/ci.jsonl
+          python evals/run.py report evals/results/ci.jsonl --out evals/results/ci-report.md
+          cat evals/results/ci-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: evals/results/

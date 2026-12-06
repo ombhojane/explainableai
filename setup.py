@@ -25,7 +25,8 @@ setup(
         'scipy',
         'pillow',
         'colorama',
-        'dask'
+        'dask',
+        'xgboost',
     ],
         extras_require={
         'dev': [
@@ -57,12 +58,10 @@ setup(
         'License :: OSI Approved :: MIT License',
         'Operating System :: OS Independent',
         'Programming Language :: Python :: 3',
-        'Programming Language :: Python :: 3.7',
-        'Programming Language :: Python :: 3.8',
-        'Programming Language :: Python :: 3.9',
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
         'Topic :: Scientific/Engineering :: Artificial Intelligence',
         'Topic :: Software Development :: Libraries :: Python Modules',
     ],
@@ -71,7 +70,7 @@ setup(
               'machine learning, deep learning, artificial intelligence, data science, '
               'model insights, feature analysis, model debugging, ai ethics, '
               'responsible ai, xai, model visualization',
-    python_requires='>=3.7',
+    python_requires='>=3.10',  # reportlab needs 3.10+
     include_package_data=True,
     package_data={
         'explainableai': ['data/*.csv', 'templates/*.html'],

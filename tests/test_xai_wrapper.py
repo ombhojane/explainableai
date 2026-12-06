@@ -89,6 +89,9 @@ def test_analyze_with_different_models(sample_data, sample_models, model_name):
     for key in ["model_performance", "feature_importance", "shap_values", "cv_scores",
                 "llm_explanation", "model_comparison"]:
         assert key in results, key
+    # Check the outcome, not just that nothing crashed: SHAP errors used to be swallowed,
+    # so whether this test failed depended on pytest's logging settings.
+    assert results["shap_values"] is not None
 
 
 def test_explain_prediction(fitted, sample_data):
@@ -133,6 +136,7 @@ def test_model_comparison(sample_data, sample_models):
     xai = XAIWrapper()
     xai.fit(sample_models, X, y)
     results = xai.analyze()
+    assert results["shap_values"] is not None
     assert len(results["model_comparison"]) == len(sample_models)
     for scores in results["model_comparison"].values():
         assert isinstance(scores["cv_score"], (float, np.floating))

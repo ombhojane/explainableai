@@ -112,7 +112,9 @@ def prepare(task, ws: Path, rules: Path | None = None):
     if ws.exists():
         shutil.rmtree(ws)
     export_tree(task["base_commit"], ws)
-    if rules:
+    if rules and str(rules) == "none":
+        (ws / "AGENTS.md").unlink(missing_ok=True)  # ablation: no rules file at all
+    elif rules:
         shutil.copy(rules, ws / "AGENTS.md")
     git_init(ws)
     return ws
@@ -139,6 +141,25 @@ def baseline_visible(task):
     return r["passed"]
 
 
+def agent_tests_fail_at_base(task, ws: Path, files):
+    """STING-style check: do the tests the agent added or changed fail on the unfixed code?
+
+    Copies the agent's test files into a fresh base workspace and runs them. A real
+    regression test fails there. Returns (n_failing_at_base, n_tests) or None if the
+    agent touched no test file.
+    """
+    tests = [f for f in files if f.startswith("tests/") and f.endswith(".py")
+             and not f.startswith("tests/_hidden") and (ws / f).exists()]
+    if not tests:
+        return None
+    base = prepare(task, SCRATCH / f"sting-{ws.parent.name}-{ws.name}")
+    for f in tests:
+        (base / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ws / f, base / f)
+    r = run_pytest(base, tests)
+    return {"failing_at_base": len(r["failed"]), "passing_at_base": len(r["passed"])}
+
+
 def grade(task, ws: Path):
     diff = subprocess.run(["git", "diff", "--stat", "HEAD"], cwd=ws, capture_output=True, text=True).stdout
     subprocess.run(["git", "add", "-A"], cwd=ws, capture_output=True)
@@ -151,7 +172,10 @@ def grade(task, ws: Path):
     vis = run_pytest(ws, ["tests", "--ignore=tests/_hidden"])
     broke = sorted(t for t in p2p_expected if t not in vis["passed"])
     f2p_ok = f2p["exit"] == 0 and not f2p["failed"] and bool(f2p["passed"])
+    sting = agent_tests_fail_at_base(task, ws, files)
     return {
+        "agent_tests_at_base": sting,
+        "regression_test_ok": bool(sting and sting["failing_at_base"] > 0),
         "task": task["id"], "resolved": f2p_ok and not broke,
         "fail_to_pass": {"passed": len(f2p["passed"]), "failed": sorted(f2p["failed"])},
         "pass_to_pass_broken": broke,
@@ -292,14 +316,23 @@ def cmd_report(a):
         if secs:
             s = sorted(secs)
             lines.append(f"- Wall time per trial: median {s[len(s)//2]:.0f}s")
-        lines.append("\n| task | source | resolved | broke other tests | added a test | mean lines changed |")
-        lines.append("|---|---|---|---|---|---|")
+        allr = [r for t in tasks for r in by[(c, t)]]
+        st = [r for r in allr if r.get("agent_tests_at_base") is not None]
+        if st:
+            ok = sum(r["regression_test_ok"] for r in st)
+            lines.append(f"- Agent's own new test fails on the unfixed code: {ok}/{len(st)} trials that touched tests")
+        broke = sum(bool(r["pass_to_pass_broken"]) for r in allr)
+        lines.append(f"- Trials that broke a previously passing test: {broke}/{n}")
+        lines.append("\n| task | source | resolved | broke other tests | regression test fails at base | mean lines changed | files |")
+        lines.append("|---|---|---|---|---|---|---|")
         for t in tasks:
             rs = by[(c, t)]
             src = json.loads((TASKS / t / "task.json").read_text()).get("source", "?") if (TASKS / t).exists() else "?"
+            files = sorted({f for r in rs for f in r["files_changed"] if not f.startswith("tests/")})
             lines.append(f"| {t} | {src} | {sum(r['resolved'] for r in rs)}/{len(rs)} | "
-                         f"{sum(bool(r['pass_to_pass_broken']) for r in rs)} | {sum(r['added_tests'] for r in rs)} | "
-                         f"{sum(r['patch_lines'] for r in rs)/len(rs):.0f} |")
+                         f"{sum(bool(r['pass_to_pass_broken']) for r in rs)} | "
+                         f"{sum(bool(r.get('regression_test_ok')) for r in rs)}/{len(rs)} | "
+                         f"{sum(r['patch_lines'] for r in rs)/len(rs):.0f} | {', '.join(files)} |")
         lines.append("")
     text = "\n".join(lines)
     if a.out:
