@@ -55,7 +55,12 @@ One run on this repo costs about the per-task cost in the latest `evals/results/
   it as a bug report. It is never put into a shell script with `${{ }}`.
 - The agent job cannot push, comment or open PRs: its token is read-only and the checkout
   keeps no credentials. Only the second job, which runs no model, can write.
-- The patch excludes `.github/`, so the agent cannot change workflows.
+- The patch holds only `explainableai/`, `tests/`, `docs/`, `examples/`, `*.md`, `setup.py` and
+  `requirements.txt`, never `.github/`, so the agent cannot change workflows and its scratch
+  files, logs and plots stay out. The agent job's log lists what was left out.
+- The agent can run Python, so a hostile issue could try to make it read `ANTHROPIC_API_KEY`.
+  The spend cap per run and the label gate limit the damage; use a key with a low monthly
+  limit, just for this workflow.
 - PRs opened with the default `GITHUB_TOKEN` do not trigger other workflows. The PR job
   re-runs the tests itself and puts the result in the PR body. To get the normal CI checks
   too, push an empty commit to the branch or switch the PR job to a GitHub App token.
